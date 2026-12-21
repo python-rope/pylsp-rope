@@ -145,6 +145,19 @@ python-lsp-server rename plugin. In other words, you should set both
 `pylsp.plugins.rope_rename.enabled = false` and `pylsp.plugins.jedi_rename.enabled = false` 
 when pylsp-rope rename is enabled.
 
+The "Organize import" code action (`source.organizeImports`) is enabled by
+default. If you use something else to organize imports, such as Ruff, you can
+turn it off with the config key `pylsp.plugins.pylsp_rope.organize_imports`.
+Set it in your LSP client's settings for python-lsp-server, for example:
+
+``` json
+{"pylsp": {"plugins": {"pylsp_rope": {"organize_imports": false}}}}
+```
+
+All other code actions stay available. This setting only controls whether the
+code action is offered; a client can still execute the
+`pylsp_rope.source.organize_import` command directly.
+
 ## Caveat
 
 Support for working on unsaved document is currently experimental, but it should work.
