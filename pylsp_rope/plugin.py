@@ -3,6 +3,7 @@ from typing import List, Optional
 
 from pylsp import hookimpl, uris
 from rope.base import libutils
+from rope.base.exceptions import ResourceNotFoundError
 from pylsp.lsp import MessageType
 from rope.refactor.rename import Rename
 
@@ -10,7 +11,7 @@ from pylsp_rope import refactoring, typing, commands
 from pylsp_rope.project import (
     get_project,
     get_resource,
-    get_resources,
+    get_open_resources,
     rope_changeset_to_workspace_edit,
     new_project,
 )
@@ -68,15 +69,22 @@ def pylsp_code_actions(
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
 
+    try:
+        current = get_resource(workspace, document.uri)
+    except ResourceNotFoundError:
+        # rope cannot refactor a file that is not on disk. Return early, an
+        # exception here would also discard the code actions of other plugins.
+        return []
+
     class info:
-        current_document, resource = get_resource(workspace, document.uri)
+        current_document, resource = current
         position = range["start"]
         start_offset = current_document.offset_at_position(range["start"])
         end_offset = current_document.offset_at_position(range["end"])
         selected_text = document.source[start_offset:end_offset]
 
     project = get_project(workspace)
-    for resource in get_resources(workspace, workspace.documents.keys()):
+    for resource in get_open_resources(workspace):
         project.pycore._invalidate_resource_cache(resource)
 
     commands = {}
