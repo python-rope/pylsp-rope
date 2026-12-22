@@ -45,6 +45,7 @@ def pylsp_settings():
             "pylsp_rope": {
                 "enabled": True,
                 "rename": False,
+                "organize_imports": True,
             },
             # "signature": {"enabled": False},
             # "symbols": {"enabled": False},
@@ -140,6 +141,10 @@ def pylsp_code_actions(
             position=info.position,
         ),
     )
+
+    cfg = config.plugin_settings("pylsp_rope", document_path=document.path)
+    if not cfg.get("organize_imports", True):
+        del commands["Organize import"]
 
     return [
         cmd.get_code_action(title=title)
