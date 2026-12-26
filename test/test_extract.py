@@ -8,6 +8,52 @@ from test.helpers import (
 )
 
 
+def test_extract_at_cursor(config, workspace, document, code_action_context):
+    line = 7  # c = a + b
+    column = document.lines[line].index("a + b")
+    cursor = Range((line, column))
+    actions = plugin.pylsp_code_actions(
+        config, workspace, document, cursor, code_action_context
+    )
+
+    assert cursor == Range((line, column))
+    commands_by_title = {
+        action["title"]: action["command"]
+        for action in actions
+        if action["command"] is not None
+    }
+    expected = Range((line, column), (line, column + len("a + b")))
+    for title in ("Extract method", "Extract variable"):
+        arguments = commands_by_title[title]["arguments"]
+        assert arguments is not None
+        assert arguments[0]["range"] == expected
+
+    command = commands_by_title["Extract variable"]
+    plugin.pylsp_execute_command(
+        config, workspace, command["command"], command["arguments"]
+    )
+    edits = assert_single_document_edit(workspace._endpoint.request.call_args, document)
+    assert edits == [
+        {
+            "range": Range(line),
+            "newText": "    extracted_variable = a + b\n    c = extracted_variable\n",
+        }
+    ]
+
+
+def test_no_extraction_at_end_of_line(config, workspace, document, code_action_context):
+    line = 7
+    cursor = Range((line, len(document.lines[line].rstrip("\r\n"))))
+    actions = plugin.pylsp_code_actions(
+        config, workspace, document, cursor, code_action_context
+    )
+
+    assert_code_actions_do_not_offer(actions, commands.COMMAND_REFACTOR_EXTRACT_METHOD)
+    assert_code_actions_do_not_offer(
+        actions, commands.COMMAND_REFACTOR_EXTRACT_VARIABLE
+    )
+
+
 def test_extract_variable(config, workspace, code_action_context):
     document = create_document(workspace, "simple.py")
     line = 6
