@@ -96,9 +96,9 @@ class CommandRefactorExtractMethod(Command):
     similar: bool
     global_: bool
 
-    # FIXME: requires rope.refactor.extract._ExceptionalConditionChecker for proper checking
-    # def _is_valid(self, info):
-    #     ...
+    def validate(self, info):
+        if not info.selected_text.strip():
+            raise ValueError("Extract method requires a non-empty selection")
 
     def get_changes(self):
         current_document, resource = get_resource(self.workspace, self.document_uri)

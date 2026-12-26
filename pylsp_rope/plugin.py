@@ -58,6 +58,22 @@ def pylsp_commands(config, workspace) -> List[str]:
     return [getattr(commands, cmd) for cmd in dir(commands) if not cmd.startswith("_")]
 
 
+def _extraction_range(document, selection: typing.Range) -> typing.Range:
+    # Neovim sends a zero-width range when the user has no visual selection.
+    start = selection["start"]
+    if start != selection["end"]:
+        return selection
+
+    line = start["line"]
+    lines = document.lines
+    if line >= len(lines):
+        return selection
+    end = len(lines[line].rstrip("\r\n"))
+    if start["character"] >= end:
+        return selection
+    return {"start": start, "end": {"line": line, "character": end}}
+
+
 @hookimpl
 def pylsp_code_actions(
     config,
@@ -67,12 +83,13 @@ def pylsp_code_actions(
     context,
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
+    extraction_range = _extraction_range(document, range)
 
     class info:
         current_document, resource = get_resource(workspace, document.uri)
         position = range["start"]
         start_offset = current_document.offset_at_position(range["start"])
-        end_offset = current_document.offset_at_position(range["end"])
+        end_offset = current_document.offset_at_position(extraction_range["end"])
         selected_text = document.source[start_offset:end_offset]
 
     project = get_project(workspace)
@@ -84,14 +101,14 @@ def pylsp_code_actions(
         refactoring.CommandRefactorExtractMethod.get_code_actions(
             workspace,
             document=document,
-            range=range,
+            range=extraction_range,
         ),
     )
     commands.update(
         refactoring.CommandRefactorExtractVariable.get_code_actions(
             workspace,
             document=document,
-            range=range,
+            range=extraction_range,
         ),
     )
     commands.update(
