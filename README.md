@@ -71,9 +71,9 @@ Variants:
 - Extract method including similar statements
 - Extract global method including similar statements
 
-When CodeAction is triggered and the cursor is on any block of code, extract
-that expression into a method. Optionally, similar statements can also be
-extracted.
+Select a block of code to extract into a method. Without a selection, place
+the cursor at the start of a single-line statement or expression (Python 3.8+).
+Optionally, extract similar statements too.
 
 ### Extract variable
 
@@ -84,9 +84,9 @@ Variants:
 - Extract variable including similar statements
 - Extract global variable including similar statements
 
-When CodeAction is triggered and the cursor is on a expression, extract that
-expression into a variable. Optionally, similar statements can also be
-extracted.
+Select an expression to extract into a variable. Without a selection, place
+the cursor at the start of a single-line expression (Python 3.8+).
+Optionally, extract similar expressions too.
 
 ### Inline
 

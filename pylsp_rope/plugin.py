@@ -1,3 +1,4 @@
+import ast
 import logging
 from typing import List, Optional
 
@@ -60,6 +61,47 @@ def pylsp_commands(config, workspace) -> List[str]:
     return [getattr(commands, cmd) for cmd in dir(commands) if not cmd.startswith("_")]
 
 
+def _extraction_range(document, selection: typing.Range) -> typing.Range:
+    """Expand a cursor to the largest single-line node starting there."""
+    start = selection["start"]
+    if start != selection["end"]:
+        return selection
+
+    try:
+        tree = ast.parse(document.source)
+    except (SyntaxError, ValueError):
+        return selection
+    line = start["line"]
+    lines = document.lines
+    if line >= len(lines) or start["character"] >= len(lines[line]):
+        return selection
+    # AST columns count UTF-8 bytes, not characters.
+    text = lines[line]
+    column = len(text[: start["character"]].encode("utf-8"))
+    end_byte = column
+    for node in ast.walk(tree):
+        # Hoisting a loop condition can prevent it from being re-evaluated.
+        if isinstance(node, ast.While) and (
+            (node.test.lineno, node.test.col_offset)
+            <= (line + 1, column)
+            < (
+                getattr(node.test, "end_lineno", 0),
+                getattr(node.test, "end_col_offset", 0),
+            )
+        ):
+            return selection
+        if (
+            isinstance(node, (ast.expr, ast.stmt))
+            and node.lineno == line + 1 == getattr(node, "end_lineno", None)
+            and node.col_offset == column
+        ):
+            end_byte = max(end_byte, node.end_col_offset or column)
+    if end_byte == column:
+        return selection
+    end = len(text.encode("utf-8")[:end_byte].decode("utf-8"))
+    return {"start": start, "end": {"line": line, "character": end}}
+
+
 @hookimpl
 def pylsp_code_actions(
     config,
@@ -69,6 +111,7 @@ def pylsp_code_actions(
     context,
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
+    extraction_range = _extraction_range(document, range)
 
     try:
         current = get_resource(workspace, document.uri)
@@ -81,7 +124,7 @@ def pylsp_code_actions(
         current_document, resource = current
         position = range["start"]
         start_offset = current_document.offset_at_position(range["start"])
-        end_offset = current_document.offset_at_position(range["end"])
+        end_offset = current_document.offset_at_position(extraction_range["end"])
         selected_text = document.source[start_offset:end_offset]
 
     project = get_project(workspace)
@@ -93,14 +136,14 @@ def pylsp_code_actions(
         refactoring.CommandRefactorExtractMethod.get_code_actions(
             workspace,
             document=document,
-            range=range,
+            range=extraction_range,
         ),
     )
     commands.update(
         refactoring.CommandRefactorExtractVariable.get_code_actions(
             workspace,
             document=document,
-            range=range,
+            range=extraction_range,
         ),
     )
     commands.update(
