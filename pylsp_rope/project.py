@@ -62,6 +62,20 @@ def get_resources(workspace, documents: List[DocumentUri]) -> List[rope.Resource
     return [get_resource(workspace, document_uri)[1] for document_uri in documents]
 
 
+def get_open_resources(workspace) -> List[rope.Resource]:
+    """
+    Return a Resource for every open document, including documents that have no
+    file on disk because they were never saved or have been deleted.
+    """
+    project = get_project(workspace)
+    return [
+        libutils.path_to_resource(
+            project, workspace.get_document(document_uri).path, type="file"
+        )
+        for document_uri in workspace.documents
+    ]
+
+
 def get_document(workspace, resource: rope.Resource) -> workspace.Document:
     return workspace.get_document(uris.from_fs_path(resource.real_path))
 
