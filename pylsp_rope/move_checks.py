@@ -166,6 +166,13 @@ def check_changes(project, source, destination, name, changeset):
         names = ", ".join(sorted(lost))
         raise UnsafeMove(f"{destination.path} would lose its import of {names}")
 
+    # a lost name can also be reached through a package or a variable, so any
+    # attribute of the same name counts
+    for resource, tree in trees.values():
+        if resource != destination and _reads_attribute(tree, lost):
+            names = ", ".join(sorted(lost))
+            raise UnsafeMove(f"{resource.path} may read {names} from {new_module}")
+
     for importer, alias in exported + [(new_module, alias) for alias in lost]:
         for modname, (resource, tree) in trees.items():
             if _still_uses(tree, modname, resource, importer, alias):
@@ -205,6 +212,15 @@ def _exports(project, old_module, name):
                     )
                 found.append((modname, alias.asname or name))
     return found
+
+
+def _reads_attribute(tree, names):
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr in names
+        and ast.unparse(node.value) not in ("self", "cls")
+        for node in ast.walk(tree)
+    )
 
 
 def _imported_from(source_code, modname, resource, old_module):

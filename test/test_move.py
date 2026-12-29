@@ -426,6 +426,22 @@ def test_moved_program_behaves_the_same(config, workspace):
             },
             id="re-export-removed-from-destination",
         ),
+        pytest.param(
+            {
+                "source": "def helper():\n    pass\ndef x():\n    pass\n",
+                "target": "from source import x\n",
+                "user": "import target\nt = target\nt.x()\n",
+            },
+            id="re-export-read-through-a-variable",
+        ),
+        pytest.param(
+            {
+                "source": "def helper():\n    pass\ndef x():\n    pass\n",
+                "target": "from source import x\n",
+                "user": "import sys\nimport target\nsys.modules['target'].x()\n",
+            },
+            id="re-export-read-through-sys-modules",
+        ),
     ],
 )
 def test_unsafe_moves_change_nothing(config, workspace, files):
@@ -528,6 +544,36 @@ def test_move_from_outside_the_project_is_refused(config, workspace):
     assert "must be a module of the project" in str(
         workspace._endpoint.notify.call_args
     )
+
+
+def test_move_into_a_module_that_uses_the_definition(config, workspace):
+    source = open_module(
+        workspace,
+        "source.py",
+        "def helper():\n    return 1\n\n\ndef keep():\n    return 2\n",
+    )
+    open_module(workspace, "target.py", "import source\n\nprint(source.helper())\n")
+    open_module(
+        workspace,
+        "user.py",
+        """\
+        import target
+
+
+        class A:
+            def __init__(self):
+                self.source = 1
+                print(self.source)
+
+
+        A()
+        """,
+    )
+
+    move_helper(config, workspace, source)
+    write_edits_in_place(workspace)
+
+    assert run_python(workspace, "user") == "1\n1\n"
 
 
 def test_move_of_an_imported_name_is_refused(config, workspace):
