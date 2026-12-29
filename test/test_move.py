@@ -5,8 +5,10 @@ from textwrap import dedent
 
 import pytest
 from pylsp import uris
+from rope.base.change import ChangeContents, ChangeSet
+from rope.base.project import Project
 
-from pylsp_rope import commands, plugin
+from pylsp_rope import commands, move_checks, plugin
 from pylsp_rope.text import Range
 
 
@@ -165,6 +167,18 @@ def write_edits(workspace):
     changes = workspace._endpoint.request.call_args[0][1]["edit"]["changes"]
     for uri, text in zip(changes, apply_edits(workspace).values()):
         Path(uris.to_fs_path(uri)).write_text(text)
+
+
+def write_edits_in_place(workspace):
+    changes = workspace._endpoint.request.call_args[0][1]["edit"]["changes"]
+    for uri, edits in changes.items():
+        document = workspace.get_document(uri)
+        source = document.source
+        for edit in reversed(edits):
+            start = document.offset_at_position(edit["range"]["start"])
+            end = document.offset_at_position(edit["range"]["end"])
+            source = source[:start] + edit["newText"] + source[end:]
+        Path(uris.to_fs_path(uri)).write_text(source)
 
 
 def run_python(workspace, module):
@@ -381,6 +395,37 @@ def test_moved_program_behaves_the_same(config, workspace):
             },
             id="import-module",
         ),
+        pytest.param(
+            {"source": "from os import *\ndef helper():\n    pass\n"},
+            id="star-import-in-source",
+        ),
+        pytest.param(
+            {"source": "def helper():\n    pass\ndef f():\n    global helper\n"},
+            id="rebound-through-global",
+        ),
+        pytest.param(
+            {"source": "def helper():\n    from .other import X\n", "other": "X = 1\n"},
+            id="relative-import-inside",
+        ),
+        pytest.param(
+            {"source": "def helper():\n    pass\n", "target": "from os import *\n"},
+            id="star-import-in-destination",
+        ),
+        pytest.param(
+            {
+                "source": "def helper():\n    pass\ndef x():\n    pass\nhelper()\n",
+                "target": "from source import x\nx()\n",
+            },
+            id="import-cycle-through-from-import",
+        ),
+        pytest.param(
+            {
+                "source": "def helper():\n    pass\ndef x():\n    pass\n",
+                "target": "from source import x\n",
+                "user": "from target import x\nx()\n",
+            },
+            id="re-export-removed-from-destination",
+        ),
     ],
 )
 def test_unsafe_moves_change_nothing(config, workspace, files):
@@ -440,3 +485,147 @@ def test_move_not_offered_for_a_variable(config, workspace, code_action_context)
     open_module(workspace, "target.py", "")
 
     assert move_actions(config, workspace, source, 0, "x", code_action_context) == []
+
+
+@pytest.mark.parametrize(
+    "destination, message",
+    [
+        ("my-target.py", "cannot be imported"),
+        ("folder/target.py", "is not a package"),
+    ],
+)
+def test_move_to_an_unimportable_module_is_refused(
+    config, workspace, destination, message
+):
+    source = open_module(workspace, "source.py", "def helper():\n    pass\n")
+    open_module(workspace, destination, "")
+
+    move_helper(config, workspace, source, to=destination[: -len(".py")])
+
+    workspace._endpoint.request.assert_not_called()
+    assert message in str(workspace._endpoint.notify.call_args)
+
+
+def test_move_that_drops_a_package_re_export_is_refused(config, workspace):
+    source = open_module(
+        workspace, "source.py", "def helper():\n    pass\ndef x():\n    pass\n"
+    )
+    open_module(workspace, "target/__init__.py", "from source import x\n")
+
+    move_helper(config, workspace, source, to="target/__init__")
+
+    workspace._endpoint.request.assert_not_called()
+    assert "would lose its import of x" in str(workspace._endpoint.notify.call_args)
+
+
+def test_move_from_outside_the_project_is_refused(config, workspace):
+    source = open_module(workspace, ".ropeproject/hidden.py", "def helper(): pass\n")
+    open_module(workspace, "target.py", "")
+
+    move_helper(config, workspace, source)
+
+    workspace._endpoint.request.assert_not_called()
+    assert "must be a module of the project" in str(
+        workspace._endpoint.notify.call_args
+    )
+
+
+def test_move_of_an_imported_name_is_refused(config, workspace):
+    open_module(workspace, "source.py", "def helper():\n    pass\n")
+    user = open_module(workspace, "user.py", "from source import helper\n")
+    open_module(workspace, "target.py", "")
+
+    run(
+        config,
+        workspace,
+        [
+            {
+                "document_uri": user.uri,
+                "position": {"line": 0, "character": 19},
+                "destination_uri": uris.from_fs_path(
+                    str(Path(workspace.root_path) / "target.py")
+                ),
+            }
+        ],
+    )
+
+    workspace._endpoint.request.assert_not_called()
+    message = str(workspace._endpoint.notify.call_args)
+    assert "from the module that defines it" in message
+
+
+def test_unrelated_code_does_not_block_a_move(config, workspace):
+    source = open_module(
+        workspace,
+        "source.py",
+        """\
+        try:
+            LIMIT = int("1")
+        except ValueError as error:
+            pass
+
+
+        def helper(x: "not a type") -> int:
+            return 1
+        """,
+    )
+    open_module(workspace, "target.py", "")
+    open_module(workspace, "user.py", "from source import helper\nprint(helper(0))\n")
+
+    move_helper(config, workspace, source)
+    write_edits(workspace)
+
+    assert run_python(workspace, "user") == "1\n"
+
+
+def test_move_between_modules_of_a_package(config, workspace):
+    open_module(workspace, "pkg/__init__.py", "from . import other\n")
+    open_module(workspace, "pkg/other.py", "")
+    source = open_module(
+        workspace,
+        "pkg/source.py",
+        "def helper():\n    return 1\n\n\ndef keep():\n    return 2\n",
+    )
+    open_module(workspace, "pkg/target.py", "")
+    open_module(
+        workspace,
+        "user.py",
+        "from pkg import source\nprint(source.helper(), source.keep())\n",
+    )
+
+    move_helper(config, workspace, source, to="pkg/target")
+    write_edits_in_place(workspace)
+
+    assert run_python(workspace, "user") == "1 2\n"
+
+
+@pytest.mark.parametrize(
+    "new_contents, refusal",
+    [
+        ({"user.py": "def (:\n"}, "would break user.py"),
+        ({"target.py": "def helper():\n    pass\n"}, None),
+    ],
+)
+def test_changes_are_checked_before_they_are_applied(
+    config, workspace, new_contents, refusal
+):
+    for name in ("source.py", "target.py", "user.py"):
+        open_module(workspace, name, "")
+    open_module(workspace, "broken.py", "def (:\n")
+    project = Project(workspace.root_path)
+    changes = ChangeSet("move")
+    for name, content in new_contents.items():
+        changes.add_change(ChangeContents(project.get_resource(name), content))
+    arguments = (
+        project,
+        project.get_resource("source.py"),
+        project.get_resource("target.py"),
+        "helper",
+        changes,
+    )
+
+    if refusal:
+        with pytest.raises(move_checks.UnsafeMove, match=refusal):
+            move_checks.check_changes(*arguments)
+    else:
+        move_checks.check_changes(*arguments)

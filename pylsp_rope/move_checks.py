@@ -159,9 +159,14 @@ def check_changes(project, source, destination, name, changeset):
                         f"{resource.path} imports {alias} through {old_module}"
                     )
 
-    for importer, alias in exported:
-        if alias in _bindings(trees[importer][1]):
-            continue
+    # rope also removes imports from the destination, such as a re-export of
+    # something in the source
+    lost = _dropped_imports(destination, new_contents.get(destination))
+    if lost and destination.name == "__init__.py":
+        names = ", ".join(sorted(lost))
+        raise UnsafeMove(f"{destination.path} would lose its import of {names}")
+
+    for importer, alias in exported + [(new_module, alias) for alias in lost]:
         for modname, (resource, tree) in trees.items():
             if _still_uses(tree, modname, resource, importer, alias):
                 raise UnsafeMove(f"{resource.path} imports {alias} through {importer}")
@@ -366,8 +371,6 @@ def _is_string(nodes, value):
 
 def _imports(trees, module):
     """The project modules that `module` imports when it is loaded"""
-    if module not in trees:
-        return set()
     resource, tree = trees[module]
     found = set()
 
