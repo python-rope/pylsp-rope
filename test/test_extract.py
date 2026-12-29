@@ -1,3 +1,8 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
 from pylsp_rope import commands, plugin, typing
 from pylsp_rope.text import Range
 from test.conftest import create_document
@@ -6,6 +11,55 @@ from test.helpers import (
     assert_single_document_edit,
     assert_text_edits,
 )
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("x = a - |b - c", "b"),
+        ("x = a |+ b", ""),
+        ('x = "Q".|lower()', ""),
+        ("x = a + b  # |note", ""),
+        ("x = |a + b  # note", "a + b"),
+        ("|\n", ""),
+        ("|", ""),
+        ("π = |α + β; y = 1", "α + β"),
+        ("if |a + b:\n    pass", "a + b"),
+        ("max(|a, b)", "a"),
+        ("x = |(", ""),
+        ("while |n:\n    n -= 1", ""),
+        ("|print(x)  # note", "print(x)"),
+    ],
+)
+def test_cursor_extraction_range(source, expected):
+    column = source.index("|")
+    text = source.replace("|", "")
+    document = SimpleNamespace(source=text, lines=text.splitlines(True))
+    cursor = Range((0, column))
+    assert plugin._extraction_range(document, cursor) == Range(
+        (0, column), (0, column + len(expected))
+    )
+
+
+def test_extract_inside_expression(config, workspace, document, code_action_context):
+    path = Path(workspace.root_path) / "simple.py"
+    path.write_text("a, b, c = 1, 2, 3\nx = a - b - c  # note\n")
+    cursor = Range((1, 8))
+    actions = plugin.pylsp_code_actions(
+        config, workspace, document, cursor, code_action_context
+    )
+    command = next(a["command"] for a in actions if a["title"] == "Extract variable")
+    assert command is not None
+    plugin.pylsp_execute_command(
+        config, workspace, command["command"], command["arguments"]
+    )
+    edits = assert_single_document_edit(workspace._endpoint.request.call_args, document)
+    assert edits == [
+        {
+            "range": Range(1),
+            "newText": "extracted_variable = b\nx = a - extracted_variable - c  # note\n",
+        }
+    ]
 
 
 def test_extract_at_cursor(config, workspace, document, code_action_context):

@@ -1,3 +1,4 @@
+import ast
 import logging
 from typing import List, Optional
 
@@ -59,18 +60,43 @@ def pylsp_commands(config, workspace) -> List[str]:
 
 
 def _extraction_range(document, selection: typing.Range) -> typing.Range:
-    # Neovim sends a zero-width range when the user has no visual selection.
+    """Expand a cursor to the largest single-line node starting there."""
     start = selection["start"]
     if start != selection["end"]:
         return selection
 
+    try:
+        tree = ast.parse(document.source)
+    except (SyntaxError, ValueError):
+        return selection
     line = start["line"]
     lines = document.lines
-    if line >= len(lines):
+    if line >= len(lines) or start["character"] >= len(lines[line]):
         return selection
-    end = len(lines[line].rstrip("\r\n"))
-    if start["character"] >= end:
+    # AST columns count UTF-8 bytes, not characters.
+    text = lines[line]
+    column = len(text[: start["character"]].encode("utf-8"))
+    end_byte = column
+    for node in ast.walk(tree):
+        # Hoisting a loop condition can prevent it from being re-evaluated.
+        if isinstance(node, ast.While) and (
+            (node.test.lineno, node.test.col_offset)
+            <= (line + 1, column)
+            < (
+                getattr(node.test, "end_lineno", 0),
+                getattr(node.test, "end_col_offset", 0),
+            )
+        ):
+            return selection
+        if (
+            isinstance(node, (ast.expr, ast.stmt))
+            and node.lineno == line + 1 == getattr(node, "end_lineno", None)
+            and node.col_offset == column
+        ):
+            end_byte = max(end_byte, node.end_col_offset or column)
+    if end_byte == column:
         return selection
+    end = len(text.encode("utf-8")[:end_byte].decode("utf-8"))
     return {"start": start, "end": {"line": line, "character": end}}
 
 
