@@ -284,8 +284,17 @@ def _setup_position(source_code, name):
         count += 1
         # a call, or an assignment such as os.environ["MODE"] = "1"
         targets = getattr(statement, "targets", [])
-        if isinstance(statement, ast.Expr) or any(
-            isinstance(target, (ast.Attribute, ast.Subscript)) for target in targets
+        compound = (ast.If, ast.Try, ast.For, ast.While, ast.With, ast.AugAssign)
+        if (
+            isinstance(statement, ast.Expr)
+            or any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets)
+            or isinstance(statement, compound)
+            and any(
+                isinstance(node, ast.Call)
+                or isinstance(node, (ast.Attribute, ast.Subscript))
+                and isinstance(node.ctx, ast.Store)
+                for node in ast.walk(statement)
+            )
         ):
             position = count
     return position

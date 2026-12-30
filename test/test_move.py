@@ -774,6 +774,25 @@ HELPER = "def helper():\n    return 1\n"
         pytest.param(
             {
                 "source.py": """\
+                    import os
+                    if "MODE" not in os.environ:
+                        os.environ["MODE"] = "1"
+
+
+                    class helper:
+                        mode = os.environ["MODE"]
+
+
+                    def keep():
+                        return helper.mode
+                    """,
+                "user.py": "import source\nprint(source.keep())\n",
+            },
+            id="environment-set-up-inside-an-if",
+        ),
+        pytest.param(
+            {
+                "source.py": """\
                     import sys
                     sys.path.insert(0, "lib")
                     import dep
