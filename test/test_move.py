@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from pylsp_rope.text import Range
 
 def open_module(workspace, name, source):
     path = Path(workspace.root_path) / name
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dedent(source))
     uri = uris.from_fs_path(str(path))
     workspace.put_document(uri, path.read_text())
@@ -33,7 +34,8 @@ def move_actions(config, workspace, document, line, word, context):
     return [
         action
         for action in response
-        if action["command"]["command"] == commands.COMMAND_REFACTOR_MOVE
+        if action["command"]
+        and action["command"]["command"] == commands.COMMAND_REFACTOR_MOVE
     ]
 
 
@@ -182,8 +184,9 @@ def write_edits_in_place(workspace):
 
 
 def run_python(workspace, module):
+    # -B: a stale .pyc can hide an edit that keeps the size of a file
     return subprocess.run(
-        [sys.executable, "-c", f"import {module}"],
+        [sys.executable, "-B", "-c", f"import {module}"],
         cwd=workspace.root_path,
         capture_output=True,
         text=True,
@@ -314,7 +317,9 @@ def test_moved_program_behaves_the_same(config, workspace):
         ),
         pytest.param(
             {
-                "source": "from json import dumps\ndef helper():\n    return dumps(1)\n",
+                "source": (
+                    "from json import dumps\ndef helper():\n    return dumps(1)\n"
+                ),
                 "user": "from source import dumps\n",
             },
             id="import-used-through-the-source",
@@ -376,6 +381,21 @@ def test_moved_program_behaves_the_same(config, workspace):
                 "reg": "def add(f):\n    return f\n",
             },
             id="registry-decorator",
+        ),
+        pytest.param(
+            {"source": "@staticmethod\ndef helper():\n    pass\n"},
+            id="builtin-decorator",
+        ),
+        pytest.param(
+            {"source": "def add(f):\n    return f\n@add\ndef helper():\n    pass\n"},
+            id="local-decorator",
+        ),
+        pytest.param(
+            {
+                "source": "def helper():\n    return json\nimport os, json\n",
+                "target": "import os, json\n\njson = None\n",
+            },
+            id="name-rebound-after-a-shared-import",
         ),
         pytest.param(
             {"source": "def helper():\n    pass\n", "user": "name = 'source.helper'\n"},
@@ -675,3 +695,350 @@ def test_changes_are_checked_before_they_are_applied(
             move_checks.check_changes(*arguments)
     else:
         move_checks.check_changes(*arguments)
+
+
+def assert_refused(config, workspace, files, message):
+    """
+    Move `helper` to target.py.  If the edits are offered anyway, apply them and
+    run the program, so that a failure shows what the move would have broken.
+    """
+    documents = {
+        name: open_module(workspace, name, text)
+        for name, text in {"target.py": "", **files}.items()
+    }
+    before = run_python(workspace, "user")
+
+    move_helper(config, workspace, documents["source.py"])
+
+    if workspace._endpoint.request.called:
+        write_edits_in_place(workspace)
+        assert run_python(workspace, "user") == before
+    workspace._endpoint.request.assert_not_called()
+    assert message in str(workspace._endpoint.notify.call_args)
+
+
+HELPER = "def helper():\n    return 1\n"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {
+                "source.py": HELPER,
+                "lib/dep.py": "",
+                "user.py": """\
+                    import sys
+                    sys.path.insert(0, "lib")
+                    from source import helper
+                    import dep
+                    print(helper())
+                    """,
+            },
+            id="path-set-up-in-an-importer",
+        ),
+        pytest.param(
+            {
+                "source.py": HELPER,
+                "user.py": """\
+                    import os
+                    os.environ["MODE"] = "1"
+                    import settings
+                    from source import helper
+                    print(helper(), settings.MODE)
+                    """,
+                "settings.py": "import os\nMODE = os.environ['MODE']\n",
+            },
+            id="environment-set-up-in-an-importer",
+        ),
+        pytest.param(
+            {
+                "source.py": """\
+                    import os
+                    os.environ["MODE"] = "1"
+                    import settings
+
+
+                    def helper():
+                        return 1
+
+
+                    def keep():
+                        return helper(), settings.MODE
+                    """,
+                "settings.py": "import os\nMODE = os.environ['MODE']\n",
+                "user.py": "import source\nprint(source.keep())\n",
+            },
+            id="environment-set-up-in-the-source",
+        ),
+        pytest.param(
+            {
+                "source.py": """\
+                    import sys
+                    sys.path.insert(0, "lib")
+                    import dep
+
+
+                    def helper():
+                        return dep.X
+                    """,
+                "lib/dep.py": "X = 1\n",
+                "user.py": "from source import helper\nprint(helper())\n",
+            },
+            id="definition-needs-the-path-set-up-in-the-source",
+        ),
+        pytest.param(
+            {
+                "source.py": HELPER,
+                "target.py": """\
+                    import os
+                    os.environ["MODE"] = "1"
+                    import settings
+                    """,
+                "settings.py": "import os\nMODE = os.environ['MODE']\n",
+                "user.py": "import target\nfrom source import helper\n",
+            },
+            id="environment-set-up-in-the-destination",
+        ),
+        pytest.param(
+            {
+                "source.py": """\
+                    import os
+                    os.environ["MODE"] = "1"
+
+
+                    class helper:
+                        mode = os.environ["MODE"]
+
+
+                    def keep():
+                        return helper.mode
+                    """,
+                "user.py": "import source\nprint(source.keep())\n",
+            },
+            id="definition-reads-what-the-source-sets-up",
+        ),
+    ],
+)
+def test_move_that_hoists_an_import_over_code_is_refused(config, workspace, files):
+    assert_refused(config, workspace, files, "above code that has to run first")
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        "from api import keep\nprint(keep())\n",
+        "import api\nprint(api.keep())\n",
+        "import api\nmodule = api\nprint(module.keep())\n",
+    ],
+)
+def test_move_that_drops_an_import_of_an_importer_is_refused(config, workspace, reader):
+    files = {
+        "source.py": HELPER + "def keep():\n    return 2\n",
+        "api.py": "from source import helper, keep\nX = helper()\n",
+        "user.py": reader,
+    }
+
+    assert_refused(config, workspace, files, "keep")
+
+
+def test_move_that_drops_a_re_export_of_a_package_is_refused(config, workspace):
+    files = {
+        "source.py": HELPER + "def keep():\n    return 2\n",
+        "api/__init__.py": "from source import helper, keep\nX = helper()\n",
+        "user.py": "import api\n",
+    }
+
+    assert_refused(config, workspace, files, "would lose its import of keep")
+
+
+def test_move_above_a_docstring_is_refused(config, workspace):
+    files = {
+        "source.py": HELPER,
+        "target.py": '"""Doc."""\n',
+        "user.py": "import target\nfrom source import helper\nprint(target.__doc__)\n",
+    }
+
+    assert_refused(config, workspace, files, "docstring")
+
+
+@pytest.mark.parametrize(
+    "importer",
+    [
+        'from source import helper\nx: "helper" = None\n',
+        'from source import helper\ndef f(x: "helper"): pass\nhelper()\n',
+        'import source\ndef f() -> "source.helper": pass\n',
+        'import source as s\ny = s.keep\nx: "s.helper" = None\n',
+    ],
+)
+def test_move_that_breaks_a_string_annotation_is_refused(config, workspace, importer):
+    files = {
+        "source.py": HELPER + "def keep():\n    return 2\n",
+        "user.py": "import sys, typing\n"
+        + importer
+        + "typing.get_type_hints(sys.modules[__name__])\n"
+        + "f = globals().get('f')\nif f: typing.get_type_hints(f)\n",
+    }
+
+    assert_refused(config, workspace, files, "user.py")
+    assert "above code" not in str(workspace._endpoint.notify.call_args)
+
+
+def test_move_that_breaks_an_annotation_in_the_source_is_refused(config, workspace):
+    files = {
+        "source.py": "import typing\n"
+        + HELPER
+        + 'def keep(x: "helper" = None):\n    return helper()\n'
+        + "typing.get_type_hints(keep)\n",
+        "user.py": "import source\n",
+    }
+
+    assert_refused(config, workspace, files, "source.py would not define helper")
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["case K:", "case [*K]:", "case {**K}:", "case 1 as K:"],
+)
+def test_move_that_uses_a_name_bound_by_match_is_refused(config, workspace, pattern):
+    subject = {"case [*K]:": "[1]", "case {**K}:": "{}"}.get(pattern, "1")
+    files = {
+        "source.py": f"match {subject}:\n    {pattern}\n        pass\n"
+        "def helper():\n    return K\n",
+        "user.py": "from source import helper\nprint(helper())\n",
+    }
+
+    assert_refused(config, workspace, files, "from the same module")
+
+
+@pytest.mark.parametrize("bad, good", [("a", "b"), ("b", "a")])
+def test_modules_with_the_same_name_are_all_checked(config, workspace, bad, good):
+    files = {
+        "source.py": HELPER,
+        f"{bad}/run.py": "def f():\n    from source import helper\n    helper()\n",
+        f"{good}/run.py": "",
+        "user.py": f"from {bad}.run import f\nf()\n",
+    }
+
+    assert_refused(config, workspace, files, f"{bad}/run.py")
+
+
+def test_ordinary_move_is_accepted(config, workspace):
+    source = open_module(
+        workspace,
+        "source.py",
+        '''\
+        """Source."""
+        import json
+        import logging
+
+        logger = logging.getLogger(__name__)
+
+
+        def helper() -> str:
+            return json.dumps([1])
+
+
+        def keep():
+            return helper()
+        ''',
+    )
+    open_module(
+        workspace,
+        "target.py",
+        '''\
+        """Target."""
+        import os
+
+        SEPARATOR = os.sep
+
+
+        def other():
+            return 2
+        ''',
+    )
+    open_module(
+        workspace,
+        "api.py",
+        "from source import helper, keep\nVALUE = helper(), keep()\n",
+    )
+    open_module(
+        workspace,
+        "user.py",
+        """\
+        import sys
+
+        from api import VALUE
+        import source
+        import target
+
+        sys.path.append("lib")
+        print(source.helper(), source.keep(), VALUE, target.__doc__)
+        """,
+    )
+    before = run_python(workspace, "user")
+
+    move_helper(config, workspace, source)
+    write_edits_in_place(workspace)
+
+    assert run_python(workspace, "user") == before
+
+
+def test_move_in_a_document_with_windows_newlines(
+    config, workspace, code_action_context
+):
+    path = Path(workspace.root_path) / "source.py"
+    text = "\r\n" * 20 + "def helper():\r\n    return 1\r\n"
+    path.write_bytes(text.encode())
+    uri = uris.from_fs_path(str(path))
+    workspace.put_document(uri, text)
+    source = workspace.get_document(uri)
+    open_module(workspace, "target.py", "")
+    open_module(workspace, "user.py", "from source import helper\nprint(helper())\n")
+
+    actions = move_actions(config, workspace, source, 20, "helper", code_action_context)
+    run(config, workspace, actions[0]["command"]["arguments"])
+    write_edits_in_place(workspace)
+
+    assert run_python(workspace, "user") == "1\n"
+
+
+@pytest.mark.parametrize("error", [None, ValueError("path is on mount 'D:'")])
+def test_open_files_outside_the_workspace_are_not_offered(
+    config, workspace, code_action_context, tmp_path_factory, monkeypatch, error
+):
+    source = open_module(workspace, "source.py", HELPER)
+    open_module(workspace, "target.py", "")
+    outside = tmp_path_factory.mktemp("outside") / "other.py"
+    outside.write_text("")
+    workspace.put_document(uris.from_fs_path(str(outside)), "")
+    relpath = os.path.relpath
+
+    def windows_relpath(path, start=os.curdir):
+        if error and str(path) == str(outside):
+            raise error
+        return relpath(path, start)
+
+    monkeypatch.setattr(os.path, "relpath", windows_relpath)
+
+    actions = move_actions(config, workspace, source, 0, "helper", code_action_context)
+
+    assert [action["title"] for action in actions] == ["Move to target.py"]
+
+
+def test_move_to_a_module_with_shared_dependencies(config, workspace):
+    source = open_module(
+        workspace,
+        "source.py",
+        HELPER + "def x():\n    return 2\n\n\nhelper()\n",
+    )
+    open_module(workspace, "shared.py", "")
+    open_module(workspace, "a.py", "import shared\n")
+    open_module(workspace, "b.py", "import shared\n")
+    open_module(workspace, "target.py", "import a\nimport b\n")
+    open_module(workspace, "user.py", "import source\nprint(source.x())\n")
+
+    move_helper(config, workspace, source)
+    write_edits_in_place(workspace)
+
+    assert run_python(workspace, "user") == "2\n"

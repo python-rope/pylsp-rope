@@ -389,7 +389,7 @@ class CommandRefactorMove(Command):
     kind: CodeActionKind = "refactor.move"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
     destination_uri: DocumentUri
 
     def validate(self, info):
@@ -423,7 +423,7 @@ class CommandRefactorMove(Command):
         refactoring = move.create_move(
             self.project,
             resource,
-            current_document.offset_at_position(self.position),
+            rope_offset(current_document, self.position),
         )
         if not isinstance(refactoring, move.MoveGlobal):
             raise Exception("Only global definitions can be moved")
@@ -459,8 +459,14 @@ class CommandRefactorMove(Command):
             path = getattr(destination, "path", None)  # notebooks have no path
             if uri == document.uri or path is None or not path.endswith(".py"):
                 continue
+            try:
+                relative = os.path.relpath(path, workspace.root_path)
+            except ValueError:  # on Windows, a file on another drive
+                continue
+            if relative.split(os.sep)[0] == os.pardir:
+                continue
             project = project or new_project(workspace)
-            title = f"Move to {os.path.relpath(path, workspace.root_path)}"
+            title = f"Move to {relative}"
             actions[title] = action = cls(
                 workspace,
                 document_uri=document.uri,

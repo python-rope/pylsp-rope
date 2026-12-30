@@ -94,6 +94,7 @@ CodeActionKind = Literal[
     "refactor",
     "refactor.extract",
     "refactor.inline",
+    "refactor.move",
     "refactor.rewrite",
     "source",
     "source.organizeImports",

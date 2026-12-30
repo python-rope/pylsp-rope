@@ -7,6 +7,8 @@ a code action never damages a project.
 """
 
 import ast
+from itertools import takewhile
+from typing import Dict, List, Set, Tuple
 
 from rope.base import libutils
 from rope.base.change import ChangeContents
@@ -122,6 +124,7 @@ def check_changes(project, source, destination, name, changeset):
         names = ", ".join(sorted(added))
         raise UnsafeMove(f"{destination.path} would import {names} back")
     trees = {}
+    modules: Dict[str, list] = {}  # several files can have the same module name
     for resource in project.get_python_files():
         content = new_contents.get(resource)
         try:
@@ -132,9 +135,10 @@ def check_changes(project, source, destination, name, changeset):
             if content is None:
                 continue
             raise UnsafeMove(f"The move would break {resource.path}") from error
-        trees[libutils.modname(resource)] = (resource, tree)
+        trees[resource] = (libutils.modname(resource), tree)
+        modules.setdefault(libutils.modname(resource), []).append(resource)
 
-    for modname, (resource, tree) in trees.items():
+    for resource, (modname, tree) in trees.items():
         if _still_uses(tree, modname, resource, old_module, name):
             raise UnsafeMove(f"{resource.path} would still use {old_module}.{name}")
         if resource in new_contents and resource != destination:
@@ -145,6 +149,8 @@ def check_changes(project, source, destination, name, changeset):
             ):
                 raise UnsafeMove(f"{resource.path} already uses the name {top}")
 
+    _check_new_contents(source, destination, name, new_contents)
+
     dropped = _dropped_imports(source, new_contents.get(source))
     if dropped:
         definition = check_definition(source.read(), name)
@@ -152,41 +158,141 @@ def check_changes(project, source, destination, name, changeset):
         if unrelated or source.name == "__init__.py":
             names = ", ".join(sorted(unrelated or dropped))
             raise UnsafeMove(f"{source.path} would lose its import of {names}")
-        for modname, (resource, tree) in trees.items():
+        for resource, (modname, tree) in trees.items():
             for alias in dropped:
                 if _still_uses(tree, modname, resource, old_module, alias):
                     raise UnsafeMove(
                         f"{resource.path} imports {alias} through {old_module}"
                     )
 
-    # rope also removes imports from the destination, such as a re-export of
-    # something in the source
-    lost = _dropped_imports(destination, new_contents.get(destination))
-    if lost and destination.name == "__init__.py":
-        names = ", ".join(sorted(lost))
-        raise UnsafeMove(f"{destination.path} would lose its import of {names}")
-
-    # a lost name can also be reached through a package or a variable, so any
-    # attribute of the same name counts
-    for resource, tree in trees.values():
-        if resource != destination and _reads_attribute(tree, lost):
+    # rope also removes imports from the other files that it changes, such as a
+    # re-export of something in the source
+    lost_imports: List[Tuple[str, str]] = []
+    for changed, content in new_contents.items():
+        if changed == source:
+            continue
+        modname = libutils.modname(changed)
+        moved = {alias for importer, alias in exported if importer == modname}
+        lost = _dropped_imports(changed, content) - moved
+        if lost and changed.name == "__init__.py":
             names = ", ".join(sorted(lost))
-            raise UnsafeMove(f"{resource.path} may read {names} from {new_module}")
+            raise UnsafeMove(f"{changed.path} would lose its import of {names}")
+        # a lost name can also be reached through a package or a variable, so
+        # any attribute of the same name counts
+        for resource, (_, tree) in trees.items():
+            if resource != changed and _reads_attribute(tree, lost):
+                names = ", ".join(sorted(lost))
+                raise UnsafeMove(f"{resource.path} may read {names} from {modname}")
+        lost_imports.extend((modname, alias) for alias in lost)
 
-    for importer, alias in exported + [(new_module, alias) for alias in lost]:
-        for modname, (resource, tree) in trees.items():
+    for importer, alias in exported + lost_imports:
+        for resource, (modname, tree) in trees.items():
             if _still_uses(tree, modname, resource, importer, alias):
                 raise UnsafeMove(f"{resource.path} imports {alias} through {importer}")
 
-    if new_module in _imports(trees, old_module):
-        seen, pending = set(), [new_module]
+    if new_module in _imports(source, trees, modules):
+        seen, pending = set(), [destination]
         while pending:
-            module = pending.pop()
-            if module == old_module:
+            resource = pending.pop()
+            if resource == source:
                 raise UnsafeMove("The move would create an import cycle")
-            if module not in seen:
-                seen.add(module)
-                pending.extend(_imports(trees, module))
+            if resource not in seen:
+                seen.add(resource)
+                for module in _imports(resource, trees, modules):
+                    pending.extend(modules[module])
+
+
+def _check_new_contents(source, destination, name, new_contents):
+    """Check each changed file on its own, against what it was before"""
+    old_module = libutils.modname(source)
+    source_positions = _import_positions(source.read(), old_module, source, name)
+    for resource, content in new_contents.items():
+        modname = libutils.modname(resource)
+        before = resource.read()
+        old = _import_positions(before, modname, resource, name)
+        new = _import_positions(content, modname, resource, name)
+        # a new import must not come before the code that ran before the
+        # imports that it replaces, or that it was copied from
+        needed = max(
+            (
+                position
+                for key, position in old.items()
+                if key not in new
+                or old_module in (key[0], key[1], f"{key[0]}.{key[1]}")
+            ),
+            default=0,
+        )
+        if resource == source:
+            # the new module is loaded by the new import, so anything set up
+            # for the definition has to happen before that
+            needed = max(needed, _setup_position(before, name))
+        if any(
+            position < old.get(key, max(needed, source_positions.get(key, 0)))
+            for key, position in new.items()
+        ):
+            raise UnsafeMove(
+                f"{resource.path} would have an import above code that has to "
+                "run first"
+            )
+
+        tree = ast.parse(content)
+        if ast.get_docstring(tree) != ast.get_docstring(ast.parse(before)):
+            raise UnsafeMove(
+                f"The move would displace the docstring of {resource.path}"
+            )
+        # rope does not update string annotations
+        unbound = set(_bindings(ast.parse(before))) - set(_bindings(tree))
+        broken = {
+            used
+            for annotation in _string_annotations(tree)
+            for used in _used_names(annotation)
+            if used in unbound
+        }
+        if broken:
+            names = ", ".join(sorted(broken))
+            raise UnsafeMove(f"{resource.path} would not define {names}")
+
+
+def _import_positions(source_code, modname, resource, name):
+    """How many statements other than imports come before each import"""
+    positions: Dict[tuple, int] = {}
+    count = 0
+    for statement in ast.parse(source_code).body:
+        if isinstance(statement, (ast.Import, ast.ImportFrom)):
+            module = None
+            if isinstance(statement, ast.ImportFrom):
+                module = _absolute(statement, modname, resource)
+            for alias in statement.names:
+                positions.setdefault((module, alias.name, alias.asname), count)
+        # the moved definition and bare strings, such as docstrings, don't count
+        elif getattr(statement, "name", None) != name and not (
+            isinstance(statement, ast.Expr) and _is_text(statement.value)
+        ):
+            count += 1
+    return positions
+
+
+def _setup_position(source_code, name):
+    """The position after the last statement that sets something up for `name`"""
+    position, count = 0, 0
+    body = ast.parse(source_code).body
+    for statement in takewhile(lambda x: getattr(x, "name", None) != name, body):
+        if isinstance(statement, (ast.Import, ast.ImportFrom)) or (
+            isinstance(statement, ast.Expr) and _is_text(statement.value)
+        ):
+            continue
+        count += 1
+        # a call, or an assignment such as os.environ["MODE"] = "1"
+        targets = getattr(statement, "targets", [])
+        if isinstance(statement, ast.Expr) or any(
+            isinstance(target, (ast.Attribute, ast.Subscript)) for target in targets
+        ):
+            position = count
+    return position
+
+
+def _is_text(node):
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
 def _exports(project, old_module, name):
@@ -261,7 +367,7 @@ def _decorator_name(node, bindings):
 
 def _bindings(tree):
     """Names bound at module level, mapped to the nodes that bind them"""
-    bindings = {}
+    bindings: Dict[str, List[ast.AST]] = {}
 
     def visit(node):
         for name in _bound_by(node):
@@ -287,8 +393,10 @@ def _bound_by(node):
         return [node.id]
     if isinstance(node, (ast.Import, ast.ImportFrom)):
         return [alias.asname or alias.name.split(".")[0] for alias in node.names]
-    if isinstance(node, ast.ExceptHandler) and node.name:
-        return [node.name]
+    # an except clause, or a pattern of a match statement
+    if type(node).__name__ in ("ExceptHandler", "MatchAs", "MatchStar", "MatchMapping"):
+        bound = getattr(node, "name", getattr(node, "rest", None))
+        return [bound] if bound else []
     return []
 
 
@@ -301,10 +409,15 @@ def _all_bindings(tree, name):
 
 def _used_names(definition):
     """Every name that is mentioned, also inside string annotations"""
-    names = set()
-    for node in ast.walk(definition):
-        if isinstance(node, ast.Name):
-            names.add(node.id)
+    names = {node.id for node in ast.walk(definition) if isinstance(node, ast.Name)}
+    for annotation in _string_annotations(definition):
+        names |= _used_names(annotation)
+    return names
+
+
+def _string_annotations(tree):
+    """The parsed contents of the string annotations in `tree`"""
+    for node in ast.walk(tree):
         for field in ("annotation", "returns"):
             annotation = getattr(node, field, None)
             if annotation is None:
@@ -312,10 +425,9 @@ def _used_names(definition):
             for part in ast.walk(annotation):
                 if isinstance(part, ast.Constant) and isinstance(part.value, str):
                     try:
-                        names |= _used_names(ast.parse(part.value, mode="eval"))
+                        yield ast.parse(part.value, mode="eval")
                     except SyntaxError:
                         pass
-    return names
 
 
 def _is_absolute_import(node):
@@ -328,11 +440,14 @@ def _describe(node, name):
     """What an import statement binds `name` to"""
     if not _is_absolute_import(node):
         return ("other", id(node))
-    for alias in node.names:
-        if (alias.asname or alias.name.split(".")[0]) == name:
-            module = getattr(node, "module", None)
-            target = alias.name if alias.asname or module else name
-            return (module, target)
+    alias = next(
+        alias
+        for alias in node.names
+        if (alias.asname or alias.name.split(".")[0]) == name
+    )
+    module = getattr(node, "module", None)
+    target = alias.name if alias.asname or module else name
+    return (module, target)
 
 
 def _absolute(node, modname, resource):
@@ -348,7 +463,10 @@ def _absolute(node, modname, resource):
 
 def _still_uses(tree, modname, resource, old_module, name):
     aliases = set()
-    for node in ast.walk(tree):
+    nodes = list(ast.walk(tree))
+    for annotation in _string_annotations(tree):
+        nodes.extend(ast.walk(annotation))
+    for node in nodes:
         if isinstance(node, ast.ImportFrom):
             module = _absolute(node, modname, resource)
             for alias in node.names:
@@ -360,7 +478,7 @@ def _still_uses(tree, modname, resource, old_module, name):
             for alias in node.names:
                 if alias.name == old_module:
                     aliases.add(alias.asname or alias.name)
-    return any(_looks_up(node, aliases, old_module, name) for node in ast.walk(tree))
+    return any(_looks_up(node, aliases, old_module, name) for node in nodes)
 
 
 def _looks_up(node, aliases, old_module, name):
@@ -385,16 +503,16 @@ def _is_string(nodes, value):
     return any(isinstance(node, ast.Constant) and node.value == value for node in nodes)
 
 
-def _imports(trees, module):
-    """The project modules that `module` imports when it is loaded"""
-    resource, tree = trees[module]
-    found = set()
+def _imports(resource, trees, modules):
+    """The project modules that `resource` imports when it is loaded"""
+    modname, tree = trees[resource]
+    found: Set[str] = set()
 
     def visit(node):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            base = _absolute(node, module, resource)
+            base = _absolute(node, modname, resource)
             found.add(base)
             found.update(f"{base}.{alias.name}" for alias in node.names)
         if not isinstance(node, SCOPES[:2] + SCOPES[3:]):
@@ -402,4 +520,4 @@ def _imports(trees, module):
                 visit(child)
 
     visit(tree)
-    return found & set(trees)
+    return found & set(modules)

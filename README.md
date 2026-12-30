@@ -129,8 +129,9 @@ module that is open in the editor.
 
 The move is refused when the program would likely not behave the same, for
 example when the definition uses other names from its module, when the module
-defines `__all__`, when it would lose an unrelated import, or when an import
-could not be updated. These checks cannot see everything: names built from
+defines `__all__`, when a file would lose an import that others may use, when an
+import would end up above code that has to run first, or when an import or a
+string annotation could not be updated. These checks cannot see everything: names built from
 strings at run time are not updated, and a moved class can no longer be loaded
 from pickles made before the move.
 
