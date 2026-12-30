@@ -14,6 +14,7 @@ from pylsp_rope.project import (
     get_project,
     get_resource,
     get_open_resources,
+    is_virtual_document,
     rope_changeset_to_workspace_edit,
     new_project,
 )
@@ -114,6 +115,9 @@ def pylsp_code_actions(
     context,
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
+    if is_virtual_document(document.uri):
+        return []
+
     extraction_range = _extraction_range(document, range)
 
     try:
@@ -241,6 +245,9 @@ def pylsp_rename(
 ) -> Optional[typing.WorkspaceEdit]:
     cfg = config.plugin_settings("pylsp_rope", document_path=document.uri)
     if not cfg.get("rename", False):
+        return None
+
+    if is_virtual_document(document.uri):
         return None
 
     try:
