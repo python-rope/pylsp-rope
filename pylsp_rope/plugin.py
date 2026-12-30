@@ -95,6 +95,8 @@ def _extraction_range(document, selection: typing.Range) -> typing.Range:
             isinstance(node, (ast.expr, ast.stmt))
             and node.lineno == line + 1 == getattr(node, "end_lineno", None)
             and node.col_offset == column
+            # A name that is being assigned to or deleted is not an expression.
+            and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del))
         ):
             end_byte = max(end_byte, node.end_col_offset or column)
     if end_byte == column:

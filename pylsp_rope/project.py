@@ -69,10 +69,10 @@ def get_open_resources(workspace) -> List[rope.Resource]:
     """
     project = get_project(workspace)
     return [
-        libutils.path_to_resource(
-            project, workspace.get_document(document_uri).path, type="file"
-        )
-        for document_uri in workspace.documents
+        libutils.path_to_resource(project, document.path, type="file")
+        for document in workspace.documents.values()
+        # Notebooks have no path. Their cells are separate documents.
+        if hasattr(document, "path")
     ]
 
 

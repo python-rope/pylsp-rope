@@ -29,6 +29,11 @@ from test.helpers import (
         ("x = |(", ""),
         ("while |n:\n    n -= 1", ""),
         ("|print(x)  # note", "print(x)"),
+        ("for |x in y:\n    pass", ""),
+        ("a, |b = 1, 2", ""),
+        ("with a as |b:\n    pass", ""),
+        ("del |x", ""),
+        ("|x = a + b", "x = a + b"),
     ],
 )
 def test_cursor_extraction_range(source, expected):
