@@ -9,6 +9,7 @@ from pylsp.lsp import MessageType
 from rope.refactor.rename import Rename
 
 from pylsp_rope import refactoring, typing, commands
+from pylsp_rope.text import normalize_newlines, rope_offset
 from pylsp_rope.project import (
     get_project,
     get_resource,
@@ -125,9 +126,9 @@ def pylsp_code_actions(
     class info:
         current_document, resource = current
         position = range["start"]
-        start_offset = current_document.offset_at_position(range["start"])
-        end_offset = current_document.offset_at_position(extraction_range["end"])
-        selected_text = document.source[start_offset:end_offset]
+        start_offset = rope_offset(current_document, range["start"])
+        end_offset = rope_offset(current_document, extraction_range["end"])
+        selected_text = normalize_newlines(document.source)[start_offset:end_offset]
 
     project = get_project(workspace)
     for resource in get_open_resources(workspace):
@@ -250,7 +251,7 @@ def pylsp_rename(
         rename = Rename(
             project=project,
             resource=resource,
-            offset=document.offset_at_position(position),
+            offset=rope_offset(document, position),
         )
 
         logger.debug(
