@@ -220,7 +220,7 @@ class CommandRefactorInline(Command):
     kind: CodeActionKind = "refactor.inline"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         refactoring = inline.create_inline(
@@ -250,7 +250,7 @@ class CommandRefactorUseFunction(Command):
 
     document_uri: DocumentUri
     documents: Optional[List[DocumentUri]] = None
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         usefunction.UseFunction(
@@ -283,7 +283,7 @@ class CommandRefactorMethodToMethodObject(Command):
     kind: CodeActionKind = "refactor.rewrite"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         method_object.MethodObject(
@@ -309,7 +309,7 @@ class CommandRefactorLocalToField(Command):
     kind: CodeActionKind = "refactor.rewrite"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         localtofield.LocalToField(
@@ -353,7 +353,7 @@ class CommandIntroduceParameter(Command):
     kind: CodeActionKind = "refactor"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         introduce_parameter.IntroduceParameter(
@@ -386,7 +386,7 @@ class GenerateCode(Command):
     kind: CodeActionKind = "quickfix"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
     generate_kind: str
 
     def validate(self, info):
