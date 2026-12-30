@@ -21,6 +21,7 @@ from pylsp_rope.project import (
     apply_rope_changeset,
     DEFAULT_WORKSPACE_EDIT_FORMAT,
 )
+from pylsp_rope.text import rope_offset
 from pylsp_rope.typing import DocumentUri, CodeActionKind
 
 
@@ -107,8 +108,8 @@ class CommandRefactorExtractMethod(Command):
         refactoring = extract.ExtractMethod(
             project=self.project,
             resource=resource,
-            start_offset=current_document.offset_at_position(self.range["start"]),
-            end_offset=current_document.offset_at_position(self.range["end"]),
+            start_offset=rope_offset(current_document, self.range["start"]),
+            end_offset=rope_offset(current_document, self.range["end"]),
         )
         rope_changeset = refactoring.get_changes(
             extracted_name="extracted_method",
@@ -170,8 +171,8 @@ class CommandRefactorExtractVariable(Command):
         refactoring = extract.ExtractVariable(
             project=self.project,
             resource=resource,
-            start_offset=current_document.offset_at_position(self.range["start"]),
-            end_offset=current_document.offset_at_position(self.range["end"]),
+            start_offset=rope_offset(current_document, self.range["start"]),
+            end_offset=rope_offset(current_document, self.range["end"]),
         )
         rope_changeset = refactoring.get_changes(
             extracted_name="extracted_variable",
@@ -225,7 +226,7 @@ class CommandRefactorInline(Command):
         refactoring = inline.create_inline(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(info.position),
+            offset=rope_offset(info.current_document, info.position),
         )
         rope_changeset = refactoring.get_changes()
         if not rope_changeset.changes:
@@ -237,7 +238,7 @@ class CommandRefactorInline(Command):
         refactoring = inline.create_inline(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes()
         return rope_changeset
@@ -255,7 +256,7 @@ class CommandRefactorUseFunction(Command):
         usefunction.UseFunction(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(info.position),
+            offset=rope_offset(info.current_document, info.position),
         )
 
     def get_changes(self):
@@ -264,7 +265,7 @@ class CommandRefactorUseFunction(Command):
         refactoring = usefunction.UseFunction(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         resources = (
             get_resources(self.workspace, self.documents)
@@ -288,7 +289,7 @@ class CommandRefactorMethodToMethodObject(Command):
         method_object.MethodObject(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -297,7 +298,7 @@ class CommandRefactorMethodToMethodObject(Command):
         refactoring = method_object.MethodObject(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes(classname="NewMethodObject")
         return rope_changeset
@@ -314,7 +315,7 @@ class CommandRefactorLocalToField(Command):
         localtofield.LocalToField(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -323,7 +324,7 @@ class CommandRefactorLocalToField(Command):
         refactoring = localtofield.LocalToField(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes()
         return rope_changeset
@@ -358,7 +359,7 @@ class CommandIntroduceParameter(Command):
         introduce_parameter.IntroduceParameter(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -367,7 +368,7 @@ class CommandIntroduceParameter(Command):
         refactoring = introduce_parameter.IntroduceParameter(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes(
             new_parameter="new_parameter",
@@ -393,7 +394,7 @@ class GenerateCode(Command):
             kind=self.generate_kind,
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -403,7 +404,7 @@ class GenerateCode(Command):
             kind=self.generate_kind,
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes()
         return rope_changeset
