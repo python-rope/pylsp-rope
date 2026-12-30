@@ -25,18 +25,13 @@ logger = logging.getLogger(__name__)
 
 def is_virtual_document(document_uri: DocumentUri) -> bool:
     """
-    Check if a document URI represents a virtual document (e.g., notebook cell).
+    Whether a document is not a file, such as a notebook cell, an untitled
+    document or the old version of a file in a diff.
 
-    Virtual documents have URI schemes other than 'file' (including empty schemes)
-    and don't correspond to actual files on the filesystem.
+    The path in its URI can still be that of a file, with different contents.
     """
-    try:
-        parsed_uri = uris.urlparse(document_uri)
-        scheme = parsed_uri[0] if len(parsed_uri) > 0 else ""
-        return scheme != "file"
-    except Exception:
-        # If we can't parse URI, treat it as virtual for safety
-        return True
+    scheme: str = uris.urlparse(document_uri)[0]
+    return scheme != "file"
 
 
 @lru_cache(maxsize=None)
@@ -59,29 +54,20 @@ def get_resource(
     document_uri: DocumentUri,
     *,
     project: rope.Project = None,
-) -> Tuple[workspace.Document, Optional[rope.Resource]]:
+) -> Tuple[workspace.Document, rope.Resource]:
     """
     Return a Document and Resource related to an LSP Document.
 
     `project` must be provided if not using instances of rope Project from
     `pylsp_rope.project.get_project()`.
-
-    Returns None as resource if the document is virtual (e.g., notebook cell).
     """
     document = workspace.get_document(document_uri)
-
-    # Handle virtual documents (e.g., notebook cells)
-    if is_virtual_document(document_uri):
-        return document, None
-
     project = project or get_project(workspace)
     resource = libutils.path_to_resource(project, document.path)
     return document, resource
 
 
-def get_resources(
-    workspace, documents: List[DocumentUri]
-) -> List[Optional[rope.Resource]]:
+def get_resources(workspace, documents: List[DocumentUri]) -> List[rope.Resource]:
     if documents is None:
         return None
     return [get_resource(workspace, document_uri)[1] for document_uri in documents]

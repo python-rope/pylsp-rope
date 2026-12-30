@@ -14,9 +14,9 @@ from pylsp_rope.project import (
     get_project,
     get_resource,
     get_open_resources,
+    is_virtual_document,
     rope_changeset_to_workspace_edit,
     new_project,
-    is_virtual_document,
 )
 
 
@@ -115,6 +115,9 @@ def pylsp_code_actions(
     context,
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
+    if is_virtual_document(document.uri):
+        return []
+
     extraction_range = _extraction_range(document, range)
 
     try:
@@ -122,11 +125,6 @@ def pylsp_code_actions(
     except ResourceNotFoundError:
         # rope cannot refactor a file that is not on disk. Return early, an
         # exception here would also discard the code actions of other plugins.
-        return []
-
-    # Skip virtual documents (e.g., notebook cells)
-    if is_virtual_document(document.uri):
-        logger.debug("Skipping code actions for virtual document: %s", document.uri)
         return []
 
     class info:
@@ -249,11 +247,12 @@ def pylsp_rename(
     if not cfg.get("rename", False):
         return None
 
+    if is_virtual_document(document.uri):
+        return None
+
     try:
         logger.info("textDocument/rename: %s %s %s", document, position, new_name)
-        project = new_project(
-            workspace
-        )  # FIXME: we shouldn't have to always keep creating new projects here
+        project = new_project(workspace)  # FIXME: we shouldn't have to always keep creating new projects here
         document, resource = get_resource(workspace, document.uri, project=project)
 
         rename = Rename(
