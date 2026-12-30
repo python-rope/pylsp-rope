@@ -87,6 +87,20 @@ def get_resources(
     return [get_resource(workspace, document_uri)[1] for document_uri in documents]
 
 
+def get_open_resources(workspace) -> List[rope.Resource]:
+    """
+    Return a Resource for every open document, including documents that have no
+    file on disk because they were never saved or have been deleted.
+    """
+    project = get_project(workspace)
+    return [
+        libutils.path_to_resource(project, document.path, type="file")
+        for document in workspace.documents.values()
+        # Notebooks have no path. Their cells are separate documents.
+        if hasattr(document, "path")
+    ]
+
+
 def get_document(workspace, resource: rope.Resource) -> workspace.Document:
     return workspace.get_document(uris.from_fs_path(resource.real_path))
 

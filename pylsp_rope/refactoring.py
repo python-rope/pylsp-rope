@@ -21,6 +21,7 @@ from pylsp_rope.project import (
     apply_rope_changeset,
     DEFAULT_WORKSPACE_EDIT_FORMAT,
 )
+from pylsp_rope.text import rope_offset
 from pylsp_rope.typing import DocumentUri, CodeActionKind
 
 
@@ -96,9 +97,10 @@ class CommandRefactorExtractMethod(Command):
     similar: bool
     global_: bool
 
-    # FIXME: requires rope.refactor.extract._ExceptionalConditionChecker for proper checking
-    # def _is_valid(self, info):
-    #     ...
+    def validate(self, info):
+        # FIXME: requires rope.refactor.extract._ExceptionalConditionChecker for proper checking
+        if not info.selected_text.strip():
+            raise ValueError("Extract method requires a non-empty selection")
 
     def get_changes(self):
         current_document, resource = get_resource(self.workspace, self.document_uri)
@@ -106,8 +108,8 @@ class CommandRefactorExtractMethod(Command):
         refactoring = extract.ExtractMethod(
             project=self.project,
             resource=resource,
-            start_offset=current_document.offset_at_position(self.range["start"]),
-            end_offset=current_document.offset_at_position(self.range["end"]),
+            start_offset=rope_offset(current_document, self.range["start"]),
+            end_offset=rope_offset(current_document, self.range["end"]),
         )
         rope_changeset = refactoring.get_changes(
             extracted_name="extracted_method",
@@ -169,8 +171,8 @@ class CommandRefactorExtractVariable(Command):
         refactoring = extract.ExtractVariable(
             project=self.project,
             resource=resource,
-            start_offset=current_document.offset_at_position(self.range["start"]),
-            end_offset=current_document.offset_at_position(self.range["end"]),
+            start_offset=rope_offset(current_document, self.range["start"]),
+            end_offset=rope_offset(current_document, self.range["end"]),
         )
         rope_changeset = refactoring.get_changes(
             extracted_name="extracted_variable",
@@ -218,13 +220,13 @@ class CommandRefactorInline(Command):
     kind: CodeActionKind = "refactor.inline"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         refactoring = inline.create_inline(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(info.position),
+            offset=rope_offset(info.current_document, info.position),
         )
         rope_changeset = refactoring.get_changes()
         if not rope_changeset.changes:
@@ -236,7 +238,7 @@ class CommandRefactorInline(Command):
         refactoring = inline.create_inline(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes()
         return rope_changeset
@@ -248,13 +250,13 @@ class CommandRefactorUseFunction(Command):
 
     document_uri: DocumentUri
     documents: Optional[List[DocumentUri]] = None
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         usefunction.UseFunction(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(info.position),
+            offset=rope_offset(info.current_document, info.position),
         )
 
     def get_changes(self):
@@ -263,7 +265,7 @@ class CommandRefactorUseFunction(Command):
         refactoring = usefunction.UseFunction(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         resources = (
             get_resources(self.workspace, self.documents)
@@ -281,13 +283,13 @@ class CommandRefactorMethodToMethodObject(Command):
     kind: CodeActionKind = "refactor.rewrite"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         method_object.MethodObject(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -296,7 +298,7 @@ class CommandRefactorMethodToMethodObject(Command):
         refactoring = method_object.MethodObject(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes(classname="NewMethodObject")
         return rope_changeset
@@ -307,13 +309,13 @@ class CommandRefactorLocalToField(Command):
     kind: CodeActionKind = "refactor.rewrite"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         localtofield.LocalToField(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -322,7 +324,7 @@ class CommandRefactorLocalToField(Command):
         refactoring = localtofield.LocalToField(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes()
         return rope_changeset
@@ -351,13 +353,13 @@ class CommandIntroduceParameter(Command):
     kind: CodeActionKind = "refactor"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
 
     def validate(self, info):
         introduce_parameter.IntroduceParameter(
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -366,7 +368,7 @@ class CommandIntroduceParameter(Command):
         refactoring = introduce_parameter.IntroduceParameter(
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes(
             new_parameter="new_parameter",
@@ -384,7 +386,7 @@ class GenerateCode(Command):
     kind: CodeActionKind = "quickfix"
 
     document_uri: DocumentUri
-    position: typing.Range
+    position: typing.Position
     generate_kind: str
 
     def validate(self, info):
@@ -392,7 +394,7 @@ class GenerateCode(Command):
             kind=self.generate_kind,
             project=self.project,
             resource=info.resource,
-            offset=info.current_document.offset_at_position(self.position),
+            offset=rope_offset(info.current_document, self.position),
         )
 
     def get_changes(self):
@@ -402,7 +404,7 @@ class GenerateCode(Command):
             kind=self.generate_kind,
             project=self.project,
             resource=resource,
-            offset=current_document.offset_at_position(self.position),
+            offset=rope_offset(current_document, self.position),
         )
         rope_changeset = refactoring.get_changes()
         return rope_changeset
