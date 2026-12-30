@@ -27,7 +27,7 @@ When Rename is triggered on a symbol under the cursor:
 - Extract method including similar statements
 - Extract global method including similar statements
 
-**Usage:** Trigger CodeAction on any code block to extract it into a method. Similar statements can optionally be extracted as well.
+**Usage:** Select a block of code to extract into a method. Without a selection, place the cursor at the start of a single-line statement or expression (Python 3.8+). Similar statements can optionally be extracted as well.
 
 **Example:**
 ```python
@@ -55,7 +55,7 @@ def add_offset(value):
 - Extract variable including similar statements
 - Extract global variable including similar statements
 
-**Usage:** Trigger CodeAction on an expression to extract it into a variable. Similar statements can optionally be extracted as well.
+**Usage:** Select an expression to extract into a variable. Without a selection, place the cursor at the start of a single-line expression (Python 3.8+). Similar expressions can optionally be extracted as well.
 
 **Example:**
 ```python

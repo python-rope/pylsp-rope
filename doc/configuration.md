@@ -12,6 +12,7 @@ pylsp-rope is configured through the standard `pylsp_settings` in your LSP clien
 |---------|------|---------|-------------|
 | `enabled` | boolean | `true` | Enable/disable the pylsp-rope plugin |
 | `rename` | boolean | `false` | Enable pylsp-rope's rename functionality |
+| `organize_imports` | boolean | `true` | Offer the "Organize import" code action |
 
 ### Basic Configuration
 
@@ -84,7 +85,25 @@ If you only need basic variable, class, or function renaming, the built-in renam
 
 ## Code Actions Configuration
 
-All code actions provided by pylsp-rope are automatically available when the plugin is enabled with `"pylsp.plugins.pylsp_rope.enabled": true`. No additional configuration is required.
+All code actions provided by pylsp-rope are automatically available when the plugin is enabled with `"pylsp.plugins.pylsp_rope.enabled": true`.
+
+### Turning Off Organize Import
+
+If you use something else to organize imports, such as Ruff, you can turn off the "Organize import" code action (`source.organizeImports`):
+
+```json
+{
+  "pylsp": {
+    "plugins": {
+      "pylsp_rope": {
+        "organize_imports": false
+      }
+    }
+  }
+}
+```
+
+All other code actions stay available. This setting only controls whether the code action is offered; a client can still execute the `pylsp_rope.source.organize_import` command directly.
 
 ### Available Code Actions
 

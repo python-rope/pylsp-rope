@@ -1,16 +1,20 @@
+import ast
 import logging
 from typing import List, Optional
 
 from pylsp import hookimpl, uris
 from rope.base import libutils
+from rope.base.exceptions import ResourceNotFoundError
 from pylsp.lsp import MessageType
 from rope.refactor.rename import Rename
 
 from pylsp_rope import refactoring, typing, commands
+from pylsp_rope.text import normalize_newlines, rope_offset
 from pylsp_rope.project import (
     get_project,
     get_resource,
-    get_resources,
+    get_open_resources,
+    is_virtual_document,
     rope_changeset_to_workspace_edit,
     new_project,
 )
@@ -44,6 +48,7 @@ def pylsp_settings():
             "pylsp_rope": {
                 "enabled": True,
                 "rename": False,
+                "organize_imports": True,
             },
             # "signature": {"enabled": False},
             # "symbols": {"enabled": False},
@@ -57,6 +62,49 @@ def pylsp_commands(config, workspace) -> List[str]:
     return [getattr(commands, cmd) for cmd in dir(commands) if not cmd.startswith("_")]
 
 
+def _extraction_range(document, selection: typing.Range) -> typing.Range:
+    """Expand a cursor to the largest single-line node starting there."""
+    start = selection["start"]
+    if start != selection["end"]:
+        return selection
+
+    try:
+        tree = ast.parse(document.source)
+    except (SyntaxError, ValueError):
+        return selection
+    line = start["line"]
+    lines = document.lines
+    if line >= len(lines) or start["character"] >= len(lines[line]):
+        return selection
+    # AST columns count UTF-8 bytes, not characters.
+    text = lines[line]
+    column = len(text[: start["character"]].encode("utf-8"))
+    end_byte = column
+    for node in ast.walk(tree):
+        # Hoisting a loop condition can prevent it from being re-evaluated.
+        if isinstance(node, ast.While) and (
+            (node.test.lineno, node.test.col_offset)
+            <= (line + 1, column)
+            < (
+                getattr(node.test, "end_lineno", 0),
+                getattr(node.test, "end_col_offset", 0),
+            )
+        ):
+            return selection
+        if (
+            isinstance(node, (ast.expr, ast.stmt))
+            and node.lineno == line + 1 == getattr(node, "end_lineno", None)
+            and node.col_offset == column
+            # A name that is being assigned to or deleted is not an expression.
+            and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del))
+        ):
+            end_byte = max(end_byte, node.end_col_offset or column)
+    if end_byte == column:
+        return selection
+    end = len(text.encode("utf-8")[:end_byte].decode("utf-8"))
+    return {"start": start, "end": {"line": line, "character": end}}
+
+
 @hookimpl
 def pylsp_code_actions(
     config,
@@ -66,16 +114,27 @@ def pylsp_code_actions(
     context,
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
+    if is_virtual_document(document.uri):
+        return []
+
+    extraction_range = _extraction_range(document, range)
+
+    try:
+        current = get_resource(workspace, document.uri)
+    except ResourceNotFoundError:
+        # rope cannot refactor a file that is not on disk. Return early, an
+        # exception here would also discard the code actions of other plugins.
+        return []
 
     class info:
-        current_document, resource = get_resource(workspace, document.uri)
+        current_document, resource = current
         position = range["start"]
-        start_offset = current_document.offset_at_position(range["start"])
-        end_offset = current_document.offset_at_position(range["end"])
-        selected_text = document.source[start_offset:end_offset]
+        start_offset = rope_offset(current_document, range["start"])
+        end_offset = rope_offset(current_document, extraction_range["end"])
+        selected_text = normalize_newlines(document.source)[start_offset:end_offset]
 
     project = get_project(workspace)
-    for resource in get_resources(workspace, workspace.documents.keys()):
+    for resource in get_open_resources(workspace):
         project.pycore._invalidate_resource_cache(resource)
 
     commands = {}
@@ -83,14 +142,14 @@ def pylsp_code_actions(
         refactoring.CommandRefactorExtractMethod.get_code_actions(
             workspace,
             document=document,
-            range=range,
+            range=extraction_range,
         ),
     )
     commands.update(
         refactoring.CommandRefactorExtractVariable.get_code_actions(
             workspace,
             document=document,
-            range=range,
+            range=extraction_range,
         ),
     )
     commands.update(
@@ -140,6 +199,10 @@ def pylsp_code_actions(
         ),
     )
 
+    cfg = config.plugin_settings("pylsp_rope", document_path=document.path)
+    if not cfg.get("organize_imports", True):
+        del commands["Organize import"]
+
     return [
         cmd.get_code_action(title=title)
         for title, cmd in commands.items()
@@ -183,6 +246,9 @@ def pylsp_rename(
     if not cfg.get("rename", False):
         return None
 
+    if is_virtual_document(document.uri):
+        return None
+
     try:
         logger.info("textDocument/rename: %s %s %s", document, position, new_name)
         project = new_project(workspace)  # FIXME: we shouldn't have to always keep creating new projects here
@@ -191,7 +257,7 @@ def pylsp_rename(
         rename = Rename(
             project=project,
             resource=resource,
-            offset=document.offset_at_position(position),
+            offset=rope_offset(document, position),
         )
 
         logger.debug(
