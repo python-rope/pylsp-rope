@@ -1,3 +1,5 @@
+import pytest
+
 from pylsp_rope import commands, plugin, typing
 from pylsp_rope.text import Range
 from test.conftest import create_document
@@ -56,3 +58,23 @@ def test_introduce_parameter(config, workspace, code_action_context):
     new_text = assert_text_edits(document_edits, target="introduce_parameter.py")
     assert "new_parameter=sys.stdin" in new_text
     assert "new_parameter.read()" in new_text
+
+
+@pytest.mark.parametrize("expression", ["name", "argument", "local"])
+def test_no_introduce_parameter_for_function_locals(
+    config, workspace, code_action_context, expression
+):
+    document = create_document(workspace, "parameter_defaults.py")
+    line = 6
+    pos = document.lines[line].index(expression)
+    selection = Range((line, pos), (line, pos))
+
+    response = plugin.pylsp_code_actions(
+        config=config,
+        workspace=workspace,
+        document=document,
+        range=selection,
+        context=code_action_context,
+    )
+
+    assert_code_actions_do_not_offer(response, commands.COMMAND_INTRODUCE_PARAMETER)

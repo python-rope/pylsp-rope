@@ -1,6 +1,7 @@
 import ast
 from typing import List, Optional
 
+from rope.base import exceptions, worder
 from rope.contrib import generate
 from rope.refactor import (
     extract,
@@ -356,24 +357,28 @@ class CommandIntroduceParameter(Command):
     position: typing.Position
 
     def validate(self, info):
-        introduce_parameter.IntroduceParameter(
-            project=self.project,
-            resource=info.resource,
-            offset=rope_offset(info.current_document, self.position),
-        )
+        self.get_changes()
 
     def get_changes(self):
         current_document, resource = get_resource(self.workspace, self.document_uri)
-
+        offset = rope_offset(current_document, self.position)
         refactoring = introduce_parameter.IntroduceParameter(
             project=self.project,
             resource=resource,
-            offset=rope_offset(current_document, self.position),
+            offset=offset,
         )
-        rope_changeset = refactoring.get_changes(
-            new_parameter="new_parameter",
-        )
-        return rope_changeset
+
+        # Rope 1.16 accepts defaults that only exist inside the function.
+        primary = worder.Worder(resource.read()).get_primary_at(offset)
+        expression = ast.parse(f"({primary})", mode="eval")
+        local_names = refactoring.pyfunction.get_scope().get_names()
+        for node in ast.walk(expression):
+            if isinstance(node, ast.Name) and node.id in local_names:
+                raise exceptions.RefactoringError(
+                    f"Cannot use local name {node.id} in a parameter default"
+                )
+
+        return refactoring.get_changes(new_parameter="new_parameter")
 
 
 class GenerateCode(Command):
