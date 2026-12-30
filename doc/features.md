@@ -20,6 +20,8 @@ When Rename is triggered on a symbol under the cursor:
 
 ## Code Actions
 
+New names are always generated, such as `extracted_method`, `extracted_variable`, `NewMethodObject` or `new_parameter`. Rename them afterwards. See [Usage Examples](usage.md) for more examples.
+
 ### Extract Method
 
 **Variants:**
@@ -41,11 +43,12 @@ def process_data(data):
 # After extracting "result = result + 10"
 def process_data(data):
     result = data * 2
-    result = add_offset(result)
+    result = extracted_method(result)
     return result
 
-def add_offset(value):
-    return value + 10
+def extracted_method(result):
+    result = result + 10
+    return result
 ```
 
 ### Extract Variable
@@ -64,10 +67,10 @@ def add_offset(value):
 def calculate(a, b):
     return a * 2 + b * 2
 
-# After extracting "a * 2" into "doubled_a"
+# After extracting "a * 2"
 def calculate(a, b):
-    doubled_a = a * 2
-    return doubled_a + b * 2
+    extracted_variable = a * 2
+    return extracted_variable + b * 2
 ```
 
 ### Inline
@@ -97,26 +100,20 @@ def calculate():
 **Example:**
 ```python
 # Before
-def calculate():
-    a = 5
-    b = a * 2
-    return b
+def double(x):
+    return x * 2
 
-def another_function():
-    x = 10
-    y = x * 2
-    return y
 
-# After using calculate() for the duplicated code
-def calculate():
-    a = 5
-    b = calculate()
-    return b
+def calculate(price):
+    return price * 2 + 1
 
-def another_function():
-    x = 10
-    y = calculate()
-    return y
+# After using double()
+def double(x):
+    return x * 2
+
+
+def calculate(price):
+    return double(price) + 1
 ```
 
 ### Method to Method Object
@@ -127,22 +124,26 @@ def another_function():
 ```python
 # Before
 class Calculator:
-    def complex_calculation(self, x, y):
-        # complex logic here
+    def calculate(self, x, y):
         intermediate = x + y
-        result = intermediate * 2
-        return result
+        return intermediate * 2
 
-# After
-class ComplexCalculation:
-    def __call__(self, x, y):
-        intermediate = x + y
-        result = intermediate * 2
-        return result
-
+# After converting calculate()
 class Calculator:
-    def complex_calculation(self, x, y):
-        return ComplexCalculation()(x, y)
+    def calculate(self, x, y):
+        return NewMethodObject(self, x, y)()
+
+
+class NewMethodObject(object):
+
+    def __init__(self, host, x, y):
+        self.self = host
+        self.x = x
+        self.y = y
+
+    def __call__(self):
+        intermediate = self.x + self.y
+        return intermediate * 2
 ```
 
 ### Convert Local Variable to Field
@@ -152,28 +153,23 @@ class Calculator:
 **Example:**
 ```python
 # Before
-class Counter:
-    def __init__(self):
-        self.count = 0
+class Report:
+    def load(self, path):
+        lines = read_lines(path)
+        return len(lines)
 
-    def increment(self):
-        local_count = self.count + 1
-        self.count = local_count
-
-# After
-class Counter:
-    def __init__(self):
-        self.count = 0
-
-    def increment(self):
-        self.count = self.count + 1
+# After converting "lines"
+class Report:
+    def load(self, path):
+        self.lines = read_lines(path)
+        return len(self.lines)
 ```
 
 ### Organize Imports
 
 **Usage:** Trigger CodeAction anywhere in a Python file to clean up import statements:
 - Remove unused imports
-- Sort imports alphabetically
+- Sort imports
 - Group imports by type (standard library, third-party, local)
 
 ### Introduce Parameter
@@ -183,21 +179,21 @@ class Counter:
 **Example:**
 ```python
 # Before
-class Greeter:
-    def __init__(self):
-        self.name = "World"
+LIMIT = 10
 
-    def greet(self):
-        return f"Hello, {self.name}!"
 
-# After introducing parameter
-class Greeter:
-    def __init__(self):
-        self.name = "World"
+def is_small(value):
+    return value < LIMIT
 
-    def greet(self, name):
-        return f"Hello, {name}!"
+# After introducing a parameter for LIMIT
+LIMIT = 10
+
+
+def is_small(value, new_parameter=LIMIT):
+    return value < new_parameter
 ```
+
+The expression becomes the default value of the new parameter, so it has to be available where the function is defined, such as a global variable. If it uses `self`, another parameter or a local variable, Rope currently writes code that fails with a `NameError`.
 
 ### Generate Code
 
@@ -213,18 +209,19 @@ class Greeter:
 **Example:**
 ```python
 # Before
-def main():
-    result = calculate_something(5, 10)
-    print(result)
+result = calculate(5, 10)
+print(result)
 
-# After generating calculate_something
-def calculate_something(a, b):
+# After generating calculate
+def calculate(arg0, arg1):
     pass
 
-def main():
-    result = calculate_something(5, 10)
-    print(result)
+
+result = calculate(5, 10)
+print(result)
 ```
+
+When the undefined name is used inside a function, the definition is generated inside that function.
 
 ## Refactoring Safety
 

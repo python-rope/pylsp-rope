@@ -1,14 +1,16 @@
 # Usage Examples
 
-This document provides practical examples of using pylsp-rope's refactoring features.
+This document shows what pylsp-rope's refactorings do. The results are the actual output of the plugin.
 
 ## Basic Usage Patterns
 
 Most refactoring operations follow this pattern:
-1. Position your cursor on the target code
-2. Trigger Code Action in your editor (typically `Ctrl+.` or `Cmd+.`)
+1. Position your cursor on the target code, or select it
+2. Trigger Code Action in your editor
 3. Select the desired refactoring from the menu
-4. Confirm any prompts or provide additional information
+4. Rename the generated name, if there is one
+
+New names are always generated, such as `extracted_method`, `extracted_variable`, `NewMethodObject` or `new_parameter`. Rename them afterwards.
 
 ## Extract Method Examples
 
@@ -17,66 +19,52 @@ Most refactoring operations follow this pattern:
 **Before:**
 ```python
 def calculate_total(items):
-    subtotal = 0
-    for item in items:
-        subtotal += item.price * item.quantity
+    subtotal = sum(item.price for item in items)
     tax = subtotal * 0.08
     return subtotal + tax
 ```
 
-After selecting the tax calculation and triggering "Extract method":
+After selecting the last two lines and triggering "Extract method":
 
 **After:**
 ```python
 def calculate_total(items):
-    subtotal = 0
-    for item in items:
-        subtotal += item.price * item.quantity
-    total_with_tax = add_tax(subtotal)
-    return total_with_tax
+    subtotal = sum(item.price for item in items)
+    return extracted_method(subtotal)
 
-def add_tax(subtotal):
+def extracted_method(subtotal):
     tax = subtotal * 0.08
     return subtotal + tax
 ```
 
 ### Method with Similar Statements
 
-When similar statements exist, choose "Extract method including similar statements":
-
 **Before:**
 ```python
-def process_orders(orders):
-    for order in orders:
-        if order.status == "pending":
-            total = sum(item.price for item in order.items)
-            total = total * 1.1  # Add tax
-            order.total = total
+def order_total(order):
+    total = order.amount * 1.1
+    return round(total, 2)
 
-def process_invoices(invoices):
-    for invoice in invoices:
-        if invoice.status == "unpaid":
-            total = sum(line.amount for line in invoice.lines)
-            total = total * 1.1  # Add tax
-            invoice.total = total
+
+def invoice_total(invoice):
+    total = invoice.amount * 1.1
+    return round(total, 2)
 ```
 
-**After (including similar statements):**
+After selecting the body of `order_total` and triggering "Extract method including similar statements":
+
+**After:**
 ```python
-def process_orders(orders):
-    for order in orders:
-        if order.status == "pending":
-            order.total = calculate_tax_total(item.price for item in order.items)
+def order_total(order):
+    return extracted_method(order)
 
-def process_invoices(invoices):
-    for invoice in invoices:
-        if invoice.status == "unpaid":
-            invoice.total = calculate_tax_total(line.amount for line in invoice.lines)
+def extracted_method(order):
+    total = order.amount * 1.1
+    return round(total, 2)
 
-def calculate_tax_total(amounts):
-    total = sum(amounts)
-    total = total * 1.1  # Add tax
-    return total
+
+def invoice_total(invoice):
+    return extracted_method(invoice)
 ```
 
 ## Extract Variable Examples
@@ -85,17 +73,42 @@ def calculate_tax_total(amounts):
 
 **Before:**
 ```python
-def calculate_area(shape):
-    return math.sqrt((shape.x2 - shape.x1) ** 2 + (shape.y2 - shape.y1) ** 2) * 0.5
+import math
+
+
+def half_distance(a, b):
+    return math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2) * 0.5
 ```
 
-After selecting the distance calculation:
+After selecting the call to `math.sqrt` and triggering "Extract variable":
 
 **After:**
 ```python
-def calculate_area(shape):
-    distance = math.sqrt((shape.x2 - shape.x1) ** 2 + (shape.y2 - shape.y1) ** 2)
-    return distance * 0.5
+import math
+
+
+def half_distance(a, b):
+    extracted_variable = math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2)
+    return extracted_variable * 0.5
+```
+
+### Expression That Is Used More Than Once
+
+**Before:**
+```python
+def describe(items):
+    print(len(items))
+    return len(items) > 10
+```
+
+After selecting the first `len(items)` and triggering "Extract variable including similar statements":
+
+**After:**
+```python
+def describe(items):
+    extracted_variable = len(items)
+    print(extracted_variable)
+    return extracted_variable > 10
 ```
 
 ## Inline Examples
@@ -109,7 +122,7 @@ def get_price(item):
     return discounted_price
 ```
 
-After triggering "Inline" on `discounted_price`:
+After triggering "Inline method/variable/parameter" on `discounted_price`:
 
 **After:**
 ```python
@@ -121,206 +134,128 @@ def get_price(item):
 
 **Before:**
 ```python
-def validate_email(email):
+def is_valid(email):
     return "@" in email and "." in email
 
-def process_user(user):
-    if validate_email(user.email):
-        send_email(user.email)
+
+def process(user):
+    if is_valid(user.email):
+        send(user.email)
 ```
 
-After triggering "Inline" on the `validate_email` call:
+After triggering "Inline method/variable/parameter" on `is_valid`:
 
 **After:**
 ```python
-def process_user(user):
+def process(user):
     if "@" in user.email and "." in user.email:
-        send_email(user.email)
+        send(user.email)
 ```
 
-## Use Function Examples
-
-### Duplicated Code
+## Use Function Example
 
 **Before:**
 ```python
-def calculate_circle_area(radius):
-    result = math.pi * radius ** 2
-    print(f"Calculated: {result}")
-    return result
+def double(x):
+    return x * 2
 
-def calculate_square_area(side):
-    result = side ** 2
-    print(f"Calculated: {result}")
-    return result
 
-def calculate_triangle_area(base, height):
-    result = 0.5 * base * height
-    print(f"Calculated: {result}")
-    return result
+def calculate(price):
+    return price * 2 + 1
 ```
 
-After selecting one of the similar blocks and using "Use function":
+After triggering "Use function" on the name `double` in its definition:
 
 **After:**
 ```python
-def calculate_and_log(calculation):
-    result = calculation
-    print(f"Calculated: {result}")
-    return result
+def double(x):
+    return x * 2
 
-def calculate_circle_area(radius):
-    return calculate_and_log(math.pi * radius ** 2)
 
-def calculate_square_area(side):
-    return calculate_and_log(side ** 2)
-
-def calculate_triangle_area(base, height):
-    return calculate_and_log(0.5 * base * height)
+def calculate(price):
+    return double(price) + 1
 ```
 
-## Method to Method Object Examples
+"Use function" looks for matching code in the whole project. "Use function for current file only" is limited to the current file.
 
-### Complex Method
+## Method to Method Object Example
 
 **Before:**
 ```python
-class ReportGenerator:
-    def generate_complex_report(self, data):
-        # Multiple steps with intermediate state
-        filtered_data = [item for item in data if item.is_valid()]
-        processed_data = []
-        totals = {"count": 0, "sum": 0}
-
-        for item in filtered_data:
-            processed = self.process_item(item)
-            processed_data.append(processed)
-            totals["count"] += 1
-            totals["sum"] += processed.value
-
-        summary = self.create_summary(totals)
-        return {
-            "data": processed_data,
-            "summary": summary
-        }
+class Calculator:
+    def calculate(self, x, y):
+        intermediate = x + y
+        return intermediate * 2
 ```
 
-After triggering "To method object":
+After triggering "To method object" on `calculate`:
 
 **After:**
 ```python
-class GenerateComplexReport:
-    def __init__(self, data):
-        self.data = data
-        self.filtered_data = None
-        self.processed_data = None
-        self.totals = None
-        self.summary = None
+class Calculator:
+    def calculate(self, x, y):
+        return NewMethodObject(self, x, y)()
+
+
+class NewMethodObject(object):
+
+    def __init__(self, host, x, y):
+        self.self = host
+        self.x = x
+        self.y = y
 
     def __call__(self):
-        self.filter_data()
-        self.process_data()
-        self.calculate_totals()
-        self.create_summary()
-        return {
-            "data": self.processed_data,
-            "summary": self.summary
-        }
-
-    def filter_data(self):
-        self.filtered_data = [item for item in self.data if item.is_valid()]
-
-    def process_data(self):
-        self.processed_data = []
-        for item in self.filtered_data:
-            processed = self.process_item(item)
-            self.processed_data.append(processed)
-
-    def calculate_totals(self):
-        self.totals = {"count": 0, "sum": 0}
-        for processed in self.processed_data:
-            self.totals["count"] += 1
-            self.totals["sum"] += processed.value
-
-    def create_summary(self):
-        self.summary = self.create_summary(self.totals)
-
-class ReportGenerator:
-    def generate_complex_report(self, data):
-        return GenerateComplexReport(data)()
+        intermediate = self.x + self.y
+        return intermediate * 2
 ```
 
-## Convert Local Variable to Field Examples
+## Convert Local Variable to Field Example
 
 **Before:**
 ```python
-class OrderProcessor:
-    def process_single_order(self, order):
-        customer_discount = self.get_customer_discount(order.customer_id)
-        order_total = order.amount * (1 - customer_discount)
-        return order_total
-
-    def process_batch(self, orders):
-        total = 0
-        for order in orders:
-            customer_discount = self.get_customer_discount(order.customer_id)
-            total += order.amount * (1 - customer_discount)
-        return total
+class Report:
+    def load(self, path):
+        lines = read_lines(path)
+        return len(lines)
 ```
 
-After selecting `customer_discount` in the first method and using "Convert local variable to field":
+After triggering "Convert local variable to field" on `lines`:
 
 **After:**
 ```python
-class OrderProcessor:
-    def process_single_order(self, order):
-        self.customer_discount = self.get_customer_discount(order.customer_id)
-        order_total = order.amount * (1 - self.customer_discount)
-        return order_total
-
-    def process_batch(self, orders):
-        total = 0
-        for order in orders:
-            customer_discount = self.get_customer_discount(order.customer_id)
-            total += order.amount * (1 - customer_discount)
-        return total
+class Report:
+    def load(self, path):
+        self.lines = read_lines(path)
+        return len(self.lines)
 ```
 
-## Introduce Parameter Examples
+## Introduce Parameter Example
 
 **Before:**
 ```python
-class Logger:
-    def __init__(self):
-        self.level = "INFO"
+LIMIT = 10
 
-    def log_message(self, message):
-        print(f"[{self.level}] {message}")
 
-def main():
-    logger = Logger()
-    logger.log_message("Starting process")
-    logger.log_message("Process complete")
+def is_small(value):
+    return value < LIMIT
 ```
 
-After selecting `self.level` in the log_message method and using "Introduce parameter":
+After triggering "Introduce parameter" on `LIMIT` inside the function:
 
 **After:**
 ```python
-class Logger:
-    def __init__(self):
-        self.level = "INFO"
+LIMIT = 10
 
-    def log_message(self, message, level="INFO"):
-        print(f"[{level}] {message}")
 
-def main():
-    logger = Logger()
-    logger.log_message("Starting process", logger.level)
-    logger.log_message("Process complete", logger.level)
+def is_small(value, new_parameter=LIMIT):
+    return value < new_parameter
 ```
+
+The expression becomes the default value of the new parameter, so it has to be available where the function is defined, such as a global variable. If it uses `self`, another parameter or a local variable, Rope currently writes code that fails with a `NameError`.
 
 ## Generate Code Examples
+
+When the undefined name is used inside a function, the definition is generated inside that function.
 
 ### Generate Variable
 
@@ -343,46 +278,40 @@ def main():
 
 **Before:**
 ```python
-def main():
-    result = calculate_something(5, 10)
-    print(result)
+result = calculate(5, 10)
+print(result)
 ```
 
-After triggering "Generate function" on `calculate_something`:
+After triggering "Generate function" on `calculate`:
 
 **After:**
 ```python
-def calculate_something(a, b):
+def calculate(arg0, arg1):
     pass
 
-def main():
-    result = calculate_something(5, 10)
-    print(result)
+
+result = calculate(5, 10)
+print(result)
 ```
 
 ### Generate Class
 
 **Before:**
 ```python
-def main():
-    user = User("John", "Doe")
-    print(user.get_full_name())
+user = User("John", "Doe")
+print(user)
 ```
 
 After triggering "Generate class" on `User`:
 
 **After:**
 ```python
-class User:
-    def __init__(self, arg1, arg2):
-        pass
+class User(object):
+    pass
 
-    def get_full_name(self):
-        pass
 
-def main():
-    user = User("John", "Doe")
-    print(user.get_full_name())
+user = User("John", "Doe")
+print(user)
 ```
 
 ## Editor-Specific Shortcuts

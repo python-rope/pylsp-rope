@@ -46,38 +46,16 @@ This document provides solutions to common issues with pylsp-rope.
 4. **Restart LSP:**
    Restart the language server in your editor.
 
-### Performance Issues
+### Slow on Large Projects
 
-**Symptoms:**
-- Slow response times for refactoring operations
-- High memory usage
-- Editor freezing during large refactorings
+Rope looks at every Python file in the project. To make it skip folders, list them in your `pyproject.toml`:
 
-**Solutions:**
+```toml
+[tool.rope]
+ignored_resources = ["build", ".git", ".ropeproject", ".tox", ".venv", "venv"]
+```
 
-1. **Increase Memory:**
-   Add memory limits to your configuration if available.
-
-2. **Disable Unused Features:**
-   Only enable features you actually use:
-   ```json
-   {
-     "pylsp": {
-       "plugins": {
-         "pylsp_rope": {
-           "enabled": true,
-           "rename": false  // Disable if not used
-         }
-       }
-     }
-   }
-   ```
-
-3. **Clean Project Cache:**
-   Delete Rope's project directory. If you have changed the `config.py` in it, keep a copy:
-   ```bash
-   rm -rf .ropeproject
-   ```
+This replaces Rope's default list, so include the folders from it that you use, as in this example. Refactorings don't update the code in the skipped folders.
 
 ## Rename-Specific Issues
 
@@ -258,35 +236,6 @@ lsp-restart-workspace
 # Remove Rope's project directory. Keep a copy of its config.py if you changed it
 rm -rf .ropeproject
 ```
-
-### Large Project Issues
-
-**Symptoms:**
-- Very slow refactoring on large projects
-- Memory errors
-- Timeouts
-
-**Solutions:**
-
-1. **Exclude Directories:**
-   Configure pylsp to exclude large directories:
-   ```json
-   {
-     "pylsp": {
-       "plugins": {
-         "pylsp_rope": {
-           "enabled": true
-         }
-       }
-     }
-   }
-   ```
-
-2. **Use Incremental Refactoring:**
-   Break large refactorings into smaller steps.
-
-3. **Consider Project Structure:**
-   Split very large projects into smaller subprojects.
 
 ## Getting Help
 

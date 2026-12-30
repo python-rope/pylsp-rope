@@ -2,6 +2,7 @@
 
 import os
 import sys
+from configparser import ConfigParser
 
 # Add project root to Python path for autodoc
 sys.path.insert(0, os.path.abspath(".."))
@@ -10,7 +11,9 @@ sys.path.insert(0, os.path.abspath(".."))
 project = "pylsp-rope"
 copyright = "2024, pylsp-rope contributors"
 author = "pylsp-rope contributors"
-release = "0.1.4"
+setup_cfg = ConfigParser()
+setup_cfg.read(os.path.join(os.path.dirname(__file__), "..", "setup.cfg"))
+release = setup_cfg["metadata"]["version"]
 
 # -- General configuration --
 extensions = [

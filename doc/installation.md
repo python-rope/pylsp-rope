@@ -151,14 +151,6 @@ poetry add python-lsp-server pylsp-rope
 poetry shell
 ```
 
-### Performance Considerations
-
-For large codebases:
-
-1. Increase Rope's memory limits in your LSP configuration
-2. Consider disabling unused features
-3. Ensure sufficient disk space for Rope's project cache
-
 ## Next Steps
 
 - See [Configuration Guide](configuration.md) for detailed configuration options
