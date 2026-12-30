@@ -135,3 +135,12 @@ def Range(
         "start": Position(start, _default_character=CharNumber(0)),
         "end": Position(end, _default_character=END_OF_LINE),
     }
+
+
+def normalize_newlines(source: str) -> str:
+    return source.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def rope_offset(document, position: typing.Position) -> int:
+    before = normalize_newlines("".join(document.lines[: position["line"]]))
+    return len(before) + position["character"]

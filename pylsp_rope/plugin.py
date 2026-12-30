@@ -9,10 +9,12 @@ from pylsp.lsp import MessageType
 from rope.refactor.rename import Rename
 
 from pylsp_rope import refactoring, typing, commands
+from pylsp_rope.text import normalize_newlines, rope_offset
 from pylsp_rope.project import (
     get_project,
     get_resource,
     get_open_resources,
+    is_virtual_document,
     rope_changeset_to_workspace_edit,
     new_project,
 )
@@ -94,6 +96,8 @@ def _extraction_range(document, selection: typing.Range) -> typing.Range:
             isinstance(node, (ast.expr, ast.stmt))
             and node.lineno == line + 1 == getattr(node, "end_lineno", None)
             and node.col_offset == column
+            # A name that is being assigned to or deleted is not an expression.
+            and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del))
         ):
             end_byte = max(end_byte, node.end_col_offset or column)
     if end_byte == column:
@@ -111,6 +115,9 @@ def pylsp_code_actions(
     context,
 ) -> List[typing.CodeAction]:
     logger.info("textDocument/codeAction: %s %s %s", document, range, context)
+    if is_virtual_document(document.uri):
+        return []
+
     extraction_range = _extraction_range(document, range)
 
     try:
@@ -123,9 +130,9 @@ def pylsp_code_actions(
     class info:
         current_document, resource = current
         position = range["start"]
-        start_offset = current_document.offset_at_position(range["start"])
-        end_offset = current_document.offset_at_position(extraction_range["end"])
-        selected_text = document.source[start_offset:end_offset]
+        start_offset = rope_offset(current_document, range["start"])
+        end_offset = rope_offset(current_document, extraction_range["end"])
+        selected_text = normalize_newlines(document.source)[start_offset:end_offset]
 
     project = get_project(workspace)
     for resource in get_open_resources(workspace):
@@ -247,6 +254,9 @@ def pylsp_rename(
     if not cfg.get("rename", False):
         return None
 
+    if is_virtual_document(document.uri):
+        return None
+
     try:
         logger.info("textDocument/rename: %s %s %s", document, position, new_name)
         project = new_project(workspace)  # FIXME: we shouldn't have to always keep creating new projects here
@@ -255,7 +265,7 @@ def pylsp_rename(
         rename = Rename(
             project=project,
             resource=resource,
-            offset=document.offset_at_position(position),
+            offset=rope_offset(document, position),
         )
 
         logger.debug(

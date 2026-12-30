@@ -57,6 +57,15 @@ def open_in_memory(workspace, tmp_path_factory):
     workspace.put_document("inmemory://model/1", SOURCE)
 
 
+def open_notebook(workspace, tmp_path_factory):
+    notebook = uris.from_fs_path(str(Path(workspace.root_path) / "new.ipynb"))
+    cell = "vscode-notebook-cell:/new.ipynb#cell"
+    workspace.put_notebook_document(
+        notebook, "jupyter-notebook", [{"kind": 2, "document": cell}]
+    )
+    workspace.put_cell_document(cell, notebook, "python", SOURCE)
+
+
 @pytest.mark.parametrize(
     "open_other",
     [
@@ -66,6 +75,7 @@ def open_in_memory(workspace, tmp_path_factory):
         open_then_delete,
         open_untitled,
         open_in_memory,
+        open_notebook,
     ],
 )
 def test_document_without_a_file_does_not_affect_others(

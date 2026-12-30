@@ -23,6 +23,17 @@ from pylsp_rope.typing import (
 logger = logging.getLogger(__name__)
 
 
+def is_virtual_document(document_uri: DocumentUri) -> bool:
+    """
+    Whether a document is not a file, such as a notebook cell, an untitled
+    document or the old version of a file in a diff.
+
+    The path in its URI can still be that of a file, with different contents.
+    """
+    scheme: str = uris.urlparse(document_uri)[0]
+    return scheme != "file"
+
+
 @lru_cache(maxsize=None)
 def get_project(workspace) -> rope.Project:
     """Get a cached rope Project or create one if it doesn't exist yet"""
@@ -69,10 +80,10 @@ def get_open_resources(workspace) -> List[rope.Resource]:
     """
     project = get_project(workspace)
     return [
-        libutils.path_to_resource(
-            project, workspace.get_document(document_uri).path, type="file"
-        )
-        for document_uri in workspace.documents
+        libutils.path_to_resource(project, document.path, type="file")
+        for document in workspace.documents.values()
+        # Notebooks have no path. Their cells are separate documents.
+        if hasattr(document, "path")
     ]
 
 
