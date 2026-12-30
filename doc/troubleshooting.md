@@ -74,9 +74,9 @@ This document provides solutions to common issues with pylsp-rope.
    ```
 
 3. **Clean Project Cache:**
-   Delete Rope's cache directory:
+   Delete Rope's project directory. If you have changed the `config.py` in it, keep a copy:
    ```bash
-   rm -rf .rope_project
+   rm -rf .ropeproject
    ```
 
 ## Rename-Specific Issues
@@ -113,7 +113,7 @@ This document provides solutions to common issues with pylsp-rope.
    - `jedi_rename` (built-in jedi)
 
 3. **Verify Active Plugin:**
-   Check LSP logs for `"textDocument/rename"` messages from pylsp-rope.
+   Start the server with `pylsp -v` and check its log for `"textDocument/rename"` messages from pylsp-rope.
 
 ### Rename Not Updating All Files
 
@@ -255,8 +255,8 @@ lsp-restart-workspace
 
 **Solution:**
 ```bash
-# Remove Rope cache
-rm -rf .rope_project
+# Remove Rope's project directory. Keep a copy of its config.py if you changed it
+rm -rf .ropeproject
 ```
 
 ### Large Project Issues

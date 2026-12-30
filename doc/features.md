@@ -8,13 +8,14 @@ This document provides detailed information about all features available in pyls
 - ✅ **Variables**: Rename local and global variables
 - ✅ **Classes**: Rename class definitions and their usages
 - ✅ **Functions**: Rename function definitions and calls
+- ✅ **Methods, attributes and parameters**: Rename them where Rope can work out what they refer to
 - ❌ **Modules**: Move and rename module files (planned)
 - ❌ **Packages**: Move and rename package directories (planned)
 
 ### Rename Behavior
 When Rename is triggered on a symbol under the cursor:
 
-1. **Variables, Classes, Functions**: Renames all occurrences across the project
+1. **Variables, Classes, Functions, Methods**: Renames all occurrences across the project, including the same word in comments and strings
 2. **Modules/Packages** (future): Will move files and update all import statements
 
 ## Code Actions
@@ -238,5 +239,6 @@ All refactorings use Rope's sophisticated analysis engine to:
 
 - Support for unsaved documents is experimental
 - Module and package renaming is not yet implemented
+- Refactoring inside notebook cells is not supported
 - Some complex refactorings may require manual intervention
 - Performance may vary with very large codebases

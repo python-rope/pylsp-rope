@@ -65,15 +65,19 @@ To enable pylsp-rope's rename functionality, add the following to your LSP confi
 
 To verify that pylsp-rope is handling rename requests:
 
-1. Check your LSP logs - pylsp-rope logs `"textDocument/rename: ..."` when handling rename requests
+1. Start the server with `pylsp -v` and check its log - pylsp-rope logs `"textDocument/rename: ..."` when handling rename requests. Without `-v`, this message is not logged
 2. The rename behavior uses Rope's refactoring engine, which may handle complex scenarios differently than Jedi
 3. Ensure other rename plugins are disabled as shown above
 
 ### Current Limitations and Future Support
 
 Currently, pylsp-rope's rename supports:
-- ✅ Variables, classes, and functions
-- ❌ Modules and packages (planned for a future release)
+- ✅ Variables, classes, functions, methods, attributes, and parameters
+- ❌ Modules and packages (planned for a future release). Trying to rename one shows an error and changes nothing
+
+The new name also replaces the old one where it appears as a word in comments and strings, so review the changes.
+
+Rename and code actions only work in files. They are not available in notebook cells, or in documents that have not been saved yet.
 
 ### Benefits of pylsp-rope Rename
 
@@ -160,10 +164,11 @@ For VS Code with the Python LSP plugin, add to your `settings.json`:
 For Emacs with lsp-mode, add to your configuration:
 
 ```elisp
-(setq lsp-pylsp-plugins-pylsp-rope-enabled t
-      lsp-pylsp-plugins-pylsp-rope-rename t
-      lsp-pylsp-plugins-rope-rename-enabled nil
-      lsp-pylsp-plugins-jedi-rename-enabled nil)
+(with-eval-after-load 'lsp-pylsp
+  ;; Anything but jedi turns off the built-in Jedi rename
+  (setq lsp-pylsp-rename-backend 'rope)
+  (lsp-register-custom-settings
+   '(("pylsp.plugins.pylsp_rope.rename" t t))))
 ```
 
 ## Troubleshooting

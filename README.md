@@ -2,7 +2,6 @@
 
 [![Tests](https://github.com/python-rope/pylsp-rope/actions/workflows/run-test.yml/badge.svg)](https://github.com/python-rope/pylsp-rope/actions/workflows/run-test.yml) 
 [![codecov](https://codecov.io/gh/python-rope/pylsp-rope/graph/badge.svg?token=LMO7PW0AEK)](https://codecov.io/gh/python-rope/pylsp-rope)
-[![Documentation](https://readthedocs.org/projects/pylsp-rope/badge/?version=latest)](https://pylsp-rope.readthedocs.io/en/latest/?badge=latest)
 [![PyPI version](https://badge.fury.io/py/pylsp-rope.svg)](https://badge.fury.io/py/pylsp-rope)
 
 Extended refactoring capabilities for Python LSP Server using [Rope](https://github.com/python-rope/rope).
@@ -56,6 +55,9 @@ For advanced rename functionality, enable it explicitly:
       "pylsp_rope": {
         "enabled": true,
         "rename": true
+      },
+      "jedi_rename": {
+        "enabled": false
       }
     }
   }
@@ -64,13 +66,13 @@ For advanced rename functionality, enable it explicitly:
 
 ## Documentation
 
-Complete documentation is available at **[pylsp-rope.readthedocs.io](https://pylsp-rope.readthedocs.io/)**
+Complete documentation is available in the **[doc](https://github.com/python-rope/pylsp-rope/tree/main/doc)** folder:
 
-- **[Installation Guide](https://pylsp-rope.readthedocs.io/en/latest/installation.html)** - Setup for various editors
-- **[Configuration Guide](https://pylsp-rope.readthedocs.io/en/latest/configuration.html)** - Complete configuration options
-- **[Features Overview](https://pylsp-rope.readthedocs.io/en/latest/features.html)** - Detailed feature descriptions
-- **[Usage Examples](https://pylsp-rope.readthedocs.io/en/latest/usage.html)** - Practical examples
-- **[Troubleshooting](https://pylsp-rope.readthedocs.io/en/latest/troubleshooting.html)** - Common issues and solutions
+- **[Installation Guide](https://github.com/python-rope/pylsp-rope/blob/main/doc/installation.md)** - Setup for various editors
+- **[Configuration Guide](https://github.com/python-rope/pylsp-rope/blob/main/doc/configuration.md)** - Complete configuration options
+- **[Features Overview](https://github.com/python-rope/pylsp-rope/blob/main/doc/features.md)** - Detailed feature descriptions
+- **[Usage Examples](https://github.com/python-rope/pylsp-rope/blob/main/doc/usage.md)** - Practical examples
+- **[Troubleshooting](https://github.com/python-rope/pylsp-rope/blob/main/doc/troubleshooting.md)** - Common issues and solutions
 
 ## Available Refactorings
 

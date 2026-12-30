@@ -87,10 +87,10 @@ Install the official Python extension and configure:
 Using [lsp-mode](https://github.com/emacs-lsp/lsp-mode):
 
 ```elisp
-(use-package lsp-pylsp
-  :config
-  (setq lsp-pylsp-plugins-pylsp_rope-enabled t))
+(add-hook 'python-mode-hook #'lsp-deferred)
 ```
+
+pylsp-rope is enabled by default, so it needs no further settings. To enable rename, see the [Configuration Guide](configuration.md).
 
 ### Sublime Text
 
