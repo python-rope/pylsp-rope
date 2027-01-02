@@ -1,6 +1,8 @@
 import ast
 from typing import List, Optional
 
+from rope.base import libutils
+from rope.base.exceptions import RefactoringError
 from rope.contrib import generate
 from rope.refactor import (
     extract,
@@ -10,6 +12,7 @@ from rope.refactor import (
     localtofield,
     importutils,
     introduce_parameter,
+    move,
 )
 
 from pylsp_rope import typing, commands
@@ -19,6 +22,8 @@ from pylsp_rope.project import (
     get_resource,
     get_resources,
     apply_rope_changeset,
+    is_virtual_document,
+    new_project,
     DEFAULT_WORKSPACE_EDIT_FORMAT,
 )
 from pylsp_rope.text import rope_offset
@@ -374,6 +379,95 @@ class CommandIntroduceParameter(Command):
             new_parameter="new_parameter",
         )
         return rope_changeset
+
+
+class CommandRefactorMove(Command):
+    """
+    Move the global definition under the cursor to another module
+    """
+
+    name = commands.COMMAND_REFACTOR_MOVE
+    kind: CodeActionKind = "refactor.move"
+
+    document_uri: DocumentUri
+    position: typing.Position
+    destination_uri: DocumentUri
+
+    def validate(self, info):
+        self._create_move()
+
+    @property
+    def project(self):
+        # Not the cached project: it doesn't see files created since it was
+        # first used, such as a new module to move into
+        if not hasattr(self, "_project"):
+            self._project = new_project(self.workspace)
+        return self._project
+
+    @property
+    def modules(self):
+        # listing them is slow, so the actions of one request share the list
+        if not hasattr(self, "_modules"):
+            self._modules = set(self.project.get_python_files())
+        return self._modules
+
+    def get_changes(self):
+        _, destination = get_resource(
+            self.workspace, self.destination_uri, project=self.project
+        )
+        refactoring = self._create_move()
+        self._require_module(destination)
+        return refactoring.get_changes(destination)
+
+    def _require_module(self, resource):
+        # rope only writes the project's modules, so anything else loses code
+        if resource not in self.modules:
+            raise RefactoringError(f"{resource.path} is not a module of the project")
+
+    def _create_move(self):
+        current_document, resource = get_resource(
+            self.workspace, self.document_uri, project=self.project
+        )
+        refactoring = move.create_move(
+            self.project,
+            resource,
+            rope_offset(current_document, self.position),
+        )
+        # rope also moves modules and methods, which need other destinations
+        if not isinstance(refactoring, move.MoveGlobal):
+            raise RefactoringError("Only global definitions can be moved")
+        self._require_module(refactoring.source)
+        return refactoring
+
+    @classmethod
+    def get_code_actions(cls, workspace, document, position):
+        """One action for each other module that is open in the editor"""
+        others = {
+            uri: other.path
+            for uri, other in list(workspace.documents.items())
+            # notebooks have no path, their cells are not files
+            if uri != document.uri
+            and hasattr(other, "path")
+            and not is_virtual_document(uri)
+        }
+        if not others:
+            return {}
+
+        project = new_project(workspace)
+        modules = set(project.get_python_files())
+        actions = {}
+        for uri, path in others.items():
+            destination = libutils.path_to_resource(project, path, type="file")
+            if destination in modules:
+                title = f"Move to {destination.path}"
+                actions[title] = action = cls(
+                    workspace,
+                    document_uri=document.uri,
+                    position=position,
+                    destination_uri=uri,
+                )
+                action._project, action._modules = project, modules
+        return actions
 
 
 class GenerateCode(Command):
