@@ -404,6 +404,13 @@ class CommandRefactorMove(Command):
             self._project = new_project(self.workspace)
         return self._project
 
+    @property
+    def modules(self):
+        # listing them is slow, so the actions of one request share the list
+        if not hasattr(self, "_modules"):
+            self._modules = set(self.project.get_python_files())
+        return self._modules
+
     def get_changes(self):
         _, destination = get_resource(
             self.workspace, self.destination_uri, project=self.project
@@ -414,7 +421,7 @@ class CommandRefactorMove(Command):
 
     def _require_module(self, resource):
         # rope only writes the project's modules, so anything else loses code
-        if resource not in self.project.get_python_files():
+        if resource not in self.modules:
             raise RefactoringError(f"{resource.path} is not a module of the project")
 
     def _create_move(self):
@@ -459,7 +466,7 @@ class CommandRefactorMove(Command):
                     position=position,
                     destination_uri=uri,
                 )
-                action._project = project
+                action._project, action._modules = project, modules
         return actions
 
 

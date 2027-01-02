@@ -128,7 +128,7 @@ of the project that is open in the editor.
 
 Clients that can ask for a destination can call the
 `pylsp_rope.refactor.move` command themselves, with `document_uri`, `position`
-and `destination_uri`.
+and `destination_uri`, the URI of a module file.
 
 ### Generate code
 
