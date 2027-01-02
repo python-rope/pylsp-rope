@@ -408,7 +408,14 @@ class CommandRefactorMove(Command):
         _, destination = get_resource(
             self.workspace, self.destination_uri, project=self.project
         )
-        return self._create_move().get_changes(destination)
+        refactoring = self._create_move()
+        self._require_module(destination)
+        return refactoring.get_changes(destination)
+
+    def _require_module(self, resource):
+        # rope only writes the project's modules, so anything else loses code
+        if resource not in self.project.get_python_files():
+            raise RefactoringError(f"{resource.path} is not a module of the project")
 
     def _create_move(self):
         current_document, resource = get_resource(
@@ -422,6 +429,7 @@ class CommandRefactorMove(Command):
         # rope also moves modules and methods, which need other destinations
         if not isinstance(refactoring, move.MoveGlobal):
             raise RefactoringError("Only global definitions can be moved")
+        self._require_module(refactoring.source)
         return refactoring
 
     @classmethod

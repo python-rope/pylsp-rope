@@ -254,3 +254,50 @@ def test_refusal_is_shown_and_nothing_is_edited(
     workspace._endpoint.notify.assert_called_once()
     shown = str(workspace._endpoint.notify.call_args)
     assert "pylsp-rope: " in shown and message in shown
+
+
+@pytest.mark.parametrize("destination", ["notes.txt", ".ropeproject/hidden.py"])
+def test_command_refuses_a_destination_that_would_lose_the_definition(
+    config, workspace, destination
+):
+    source = open_module(workspace, "source.py", HELPER)
+    target = open_module(workspace, destination, "")
+
+    move(config, workspace, source, "helper", target.uri)
+
+    workspace._endpoint.request.assert_not_called()
+    assert "is not a module" in str(workspace._endpoint.notify.call_args)
+
+
+@pytest.mark.parametrize(
+    "source_name, source, word",
+    [
+        ("source.py", "from json import dumps\ndumps(1)\n", "dumps(1)"),
+        (".ropeproject/hidden.py", HELPER, "helper"),
+    ],
+    ids=["library", "ignored folder"],
+)
+def test_code_outside_the_project_is_not_moved(
+    config, workspace, code_action_context, source_name, source, word
+):
+    document = open_module(workspace, source_name, source)
+    target = open_module(workspace, "target.py", "")
+
+    assert move_actions(config, workspace, document, word, code_action_context) == []
+    move(config, workspace, document, word, target.uri)
+
+    workspace._endpoint.request.assert_not_called()
+    assert "is not a module" in str(workspace._endpoint.notify.call_args)
+
+
+def test_move_updates_an_importer_created_after_an_earlier_request(
+    config, workspace, code_action_context
+):
+    source = open_module(workspace, "source.py", HELPER)
+    target = open_module(workspace, "target.py", "")
+    move_actions(config, workspace, source, "helper", code_action_context)
+    Path(workspace.root_path, "main.py").write_text(MAIN)
+
+    move(config, workspace, source, "helper", target.uri)
+
+    assert "main.py" in apply_edits(workspace)
