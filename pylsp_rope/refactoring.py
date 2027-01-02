@@ -1,7 +1,8 @@
 import ast
-import os
 from typing import List, Optional
 
+from rope.base import libutils
+from rope.base.exceptions import RefactoringError
 from rope.contrib import generate
 from rope.refactor import (
     extract,
@@ -14,13 +15,14 @@ from rope.refactor import (
     move,
 )
 
-from pylsp_rope import typing, commands, move_checks
+from pylsp_rope import typing, commands
 from pylsp_rope.project import (
     WorkspaceEditFormat,
     get_project,
     get_resource,
     get_resources,
     apply_rope_changeset,
+    is_virtual_document,
     new_project,
     DEFAULT_WORKSPACE_EDIT_FORMAT,
 )
@@ -381,8 +383,7 @@ class CommandIntroduceParameter(Command):
 
 class CommandRefactorMove(Command):
     """
-    Move the global function or class under the cursor to another module, and
-    update the imports that refer to it
+    Move the global definition under the cursor to another module
     """
 
     name = commands.COMMAND_REFACTOR_MOVE
@@ -393,7 +394,7 @@ class CommandRefactorMove(Command):
     destination_uri: DocumentUri
 
     def validate(self, info):
-        self._create_move(info.current_document)
+        self._create_move()
 
     @property
     def project(self):
@@ -404,20 +405,13 @@ class CommandRefactorMove(Command):
         return self._project
 
     def get_changes(self):
-        current_document = self.workspace.get_document(self.document_uri)
-        refactoring, destination = self._create_move(current_document)
-        changeset = refactoring.get_changes(destination)
-        move_checks.check_changes(
-            self.project,
-            refactoring.source,
-            destination,
-            refactoring.old_name,
-            changeset,
+        _, destination = get_resource(
+            self.workspace, self.destination_uri, project=self.project
         )
-        return changeset
+        return self._create_move().get_changes(destination)
 
-    def _create_move(self, current_document):
-        _, resource = get_resource(
+    def _create_move(self):
+        current_document, resource = get_resource(
             self.workspace, self.document_uri, project=self.project
         )
         refactoring = move.create_move(
@@ -425,55 +419,39 @@ class CommandRefactorMove(Command):
             resource,
             rope_offset(current_document, self.position),
         )
+        # rope also moves modules and methods, which need other destinations
         if not isinstance(refactoring, move.MoveGlobal):
-            raise Exception("Only global definitions can be moved")
-        if refactoring.source != resource:
-            raise Exception("Move a definition from the module that defines it")
-
-        _, destination = get_resource(
-            self.workspace, self.destination_uri, project=self.project
-        )
-        # rope only changes the files of the project: anything else would
-        # lose the definition, or leave a second copy of it behind
-        python_files = self.project.get_python_files()
-        if resource not in python_files:
-            raise Exception("The source must be a module of the project")
-        if destination == resource or destination not in python_files:
-            raise Exception("The destination must be another module of the project")
-
-        move_checks.check_destination(
-            self.project,
-            resource,
-            destination,
-            current_document.source,
-            refactoring.old_name,
-        )
-        return refactoring, destination
+            raise RefactoringError("Only global definitions can be moved")
+        return refactoring
 
     @classmethod
     def get_code_actions(cls, workspace, document, position):
         """One action for each other module that is open in the editor"""
+        others = {
+            uri: other.path
+            for uri, other in list(workspace.documents.items())
+            # notebooks have no path, their cells are not files
+            if uri != document.uri
+            and hasattr(other, "path")
+            and not is_virtual_document(uri)
+        }
+        if not others:
+            return {}
+
+        project = new_project(workspace)
+        modules = set(project.get_python_files())
         actions = {}
-        project = None
-        for uri, destination in list(workspace.documents.items()):
-            path = getattr(destination, "path", None)  # notebooks have no path
-            if uri == document.uri or path is None or not path.endswith(".py"):
-                continue
-            try:
-                relative = os.path.relpath(path, workspace.root_path)
-            except ValueError:  # on Windows, a file on another drive
-                continue
-            if relative.split(os.sep)[0] == os.pardir:
-                continue
-            project = project or new_project(workspace)
-            title = f"Move to {relative}"
-            actions[title] = action = cls(
-                workspace,
-                document_uri=document.uri,
-                position=position,
-                destination_uri=uri,
-            )
-            action._project = project
+        for uri, path in others.items():
+            destination = libutils.path_to_resource(project, path, type="file")
+            if destination in modules:
+                title = f"Move to {destination.path}"
+                actions[title] = action = cls(
+                    workspace,
+                    document_uri=document.uri,
+                    position=position,
+                    destination_uri=uri,
+                )
+                action._project = project
         return actions
 
 
